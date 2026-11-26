@@ -313,19 +313,32 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         bool exitflag = SSMPFL(robot, dt, stopping_time, nominal_traj.wp[r_idx].q, nominal_traj.wp[r_idx].qd,
                                     nominal_traj.wp[r_idx].qdd, ro_vec, vo_vec, delta_vec);
 
-        if (exitflag) {
-            real_traj.status.push_back("running");
-        }
-        else {
-            real_traj.status.push_back("limited");
-        }
-        if (closest && closest->length <= HR_clearance[closest->ind_h]) {
-            real_traj.status.push_back("collision");
+        // Derive the state from the decision taken in this iteration. Reading
+        // it back from real_traj.status[i] used to lag by one sample (and by
+        // two when a collision was appended as well).
+        const bool collision = closest &&
+                               closest->length <= HR_clearance[closest->ind_h];
+        std::string status = collision ? "collision"
+                                       : (exitflag ? "running" : "limited");
+
+        // Once the trajectory has been slowed down, the robot keeps following
+        // the low-speed trajectory (the limited -> running resume is disabled),
+        // so keep reporting "limited" instead of flickering to "running" every
+        // time SSMPFL happens to find the slowed sample feasible. Collision
+        // recovery is the only path back to the nominal speed.
+        if (limited && !collision && last_status != "collision") {
+            status = "limited";
         }
 
         // ── Plays one waypoint at time ───────────────────────────────────────
-        const auto play_sample = [&](Waypoint waypoint, const DistanceResult& dist) {
+        // The status is stored together with the played sample, so that the
+        // console/log state and the published robot pose always describe the
+        // same control step.
+        const auto play_sample = [&](const Waypoint& waypoint,
+                                     const DistanceResult& dist,
+                                     const std::string& sample_status) {
             real_traj.wp.push_back(waypoint);
+            real_traj.status.push_back(sample_status);
 
             LogSample s;
             s.t = g_t_log;
@@ -375,11 +388,14 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             transmitters[1]->send_data(payload);
 
             // The trajectory topic carries the position of the end effector and
-            // the position it is heading to, plus the collision flag
+            // the position it is heading to, plus the collision flag and the
+            // status of this exact sample. Sending the same status used for the
+            // robot pose keeps the web interface in sync with the motion.
             payload.clear();
             payload.push_back(std::vector<double>(real_traj.wp[i + 1].p.data(), real_traj.wp[i + 1].p.data() + real_traj.wp[i + 1].p.size()));
             payload.push_back(std::vector<double>(waypoint.p.data(), waypoint.p.data() + waypoint.p.size()));
-            payload.push_back(nominal_traj.status);
+            payload.push_back(sample_status == "collision");
+            payload.push_back(sample_status);
             transmitters[2]->send_data(payload);
 
             next_time += std::chrono::milliseconds(period_ms);
@@ -402,7 +418,6 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
 
         size_t slowdown_end = 0;
-        std::string status = real_traj.status[i];
         if (status == "limited" && last_status != "limited") {
             g_stop_count.fetch_add(1);  // R-STOPS: a genuine safety stop is triggered
             if (!limited) {
@@ -422,68 +437,9 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                                 Eigen::VectorXd::Zero(7), 
                                 Eigen::VectorXd::Zero(7), 
                                 r_idx*dt, dt);
+            limited = false;  // nominal-speed motion has been rebuilt
         }
-        // else if (status == "running" && last_status == "limited") {
-        //     if (limited) {
-        //         std::cout << "restart_trajectory" << std::endl;
-        //         restart_trajectory(nominal_traj, robot, 
-        //                             nominal_traj.wp[r+1].q, 
-        //                             nominal_traj.wp[r+1].qd, 
-        //                             nominal_traj.wp[r+1].qdd, 
-        //                             (r+1)*dt, dt);
-        //     }
-        //     limited = false;
-        // }
-        
-        // else if (nominal_traj.status == "limit" && last_status!= "limit") {
-        //     status = "running";
-        // }
-        // else if (nominal_traj.status == "collision") {
-        //     status = "steady";
-        // }       
-        // else if (nominal_traj.status == "pass" && last_status!= "limit") {
-        //     restart_trajectory(nominal_traj, robot, nominal_traj.wp[r+1].q, nominal_traj.wp[r+1].qd, nominal_traj.wp[r+1].qdd, (r+1)*dt, dt);
-        //     status = "running";
-        // } 
 
-        // std::cout << "status = " << status << std::endl;
-        // std::cout << "nominal_traj.status = " << nominal_traj.status << std::endl;
-
-
-
-        // std::cout << "r_idx = " << r_idx << std::endl;
-            // std::cout << "q stop = " << nominal_traj.wp[r_idx].q.transpose() << std::endl;
-            // std::cout << "qd stop = " << nominal_traj.wp[r_idx].qd.transpose() << std::endl;
-            
-
-
-
-        // if (!do_once) {
-        //     status = "running";
-        //     if (nominal_traj.status == "collision") {
-        //         status = "steady";
-        //     } 
-        //     else if (nominal_traj.status == "pass" && last_status!= "slowingdown") {
-        //         restart_trajectory(nominal_traj, robot, nominal_traj.wp[r_idx].q, Eigen::VectorXd::Zero(7), Eigen::VectorXd::Zero(7), r_idx*dt, dt);
-        //         status = "running";
-        //     }
-        //     else if (nominal_traj.status == "pass" && last_status!= "collision") {
-        //         restart_trajectory(nominal_traj, robot, nominal_traj.wp[r_idx].q, Eigen::VectorXd::Zero(7), Eigen::VectorXd::Zero(7), r_idx*dt, dt);
-        //         status = "running";
-        //     }
-        // }
-
-        // if (r_idx == 300) {
-        //     std::cout << "=========================" << std::endl;
-        //     std::cout << "nominal_traj.wp[r_idx].q = " << nominal_traj.wp[r_idx].q.transpose() << std::endl;
-        //     restart_trajectory(nominal_traj, robot, nominal_traj.wp[r_idx].q, nominal_traj.wp[r_idx].qd, nominal_traj.wp[r_idx].qdd, r_idx*dt, dt);
-        //     std::cout << "=========================" << std::endl;
-        //     std::cout << "nominal_traj.wp[r_idx].q = " << nominal_traj.wp[r_idx].q.transpose() << std::endl;
-        // }
-        // else if (r_idx == 299) {
-        //     std::cout << "nominal_traj.wp[r_idx].q = " << nominal_traj.wp[r_idx].q.transpose() << std::endl;
-        // }
-        
 
         std::cout << "status = " << status << std::endl;
 
@@ -493,25 +449,27 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                 if (status != last_status) std::cout << "[STATE] running" << std::endl; 
 
                 waypoint = nominal_traj.wp[r_idx];
-                play_sample(waypoint, *closest);
+                play_sample(waypoint, *closest, status);
                 ++i; ++r;
                 break;
             }
             case 1:  {
                 if (status != last_status) std::cout << "[STATE] limited" << std::endl; 
 
-                while (r <= static_cast<int>(slowdown_end) && r < static_cast<int>(nominal_traj.wp.size())) {                   
-                    std::cout << "++++++++++++++" << std::endl;
+                while (r <= static_cast<int>(slowdown_end) && r < static_cast<int>(nominal_traj.wp.size())) {
                     waypoint = nominal_traj.wp[r];
-                    play_sample(waypoint, *closest);
+                    play_sample(waypoint, *closest, status);
                     ++i; ++r;
-
-                    real_traj.status.push_back("limited");
                 }
 
-                waypoint = nominal_traj.wp[r_idx];
-                play_sample(waypoint, *closest);
-                ++i; ++r;
+                // slow_down_trajctory() rebuilt nominal_traj.wp. The current
+                // sample is r, not the pre-rebuild r_idx: using r_idx here used
+                // to replay an old pose right after the deceleration.
+                if (r < static_cast<int>(nominal_traj.wp.size())) {
+                    waypoint = nominal_traj.wp[r];
+                    play_sample(waypoint, *closest, status);
+                    ++i; ++r;
+                }
                 break;
             }
             case 2:  {
@@ -522,7 +480,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                             nominal_traj.wp[r_idx].p, 
                             Eigen::Vector3d::Zero(),
                             g_t_log};
-                play_sample(waypoint, *closest);
+                play_sample(waypoint, *closest, status);
                 ++i;
                 break;
             }

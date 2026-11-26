@@ -21,7 +21,7 @@ robot.control() callback is instead published through DataTransmitter
 web_interface.py, which subscribes to (in --robot mode):
   - "ROBOT"    (device_id 12): [robot_points, joint_positions, radii]
   - "TRAJDATA" (device_id 14): [closest_human_point, closest_robot_point,
-                                collision_flag]
+                                collision_flag, status]
 */
 
 #include <array>

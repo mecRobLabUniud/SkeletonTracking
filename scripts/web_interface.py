@@ -65,9 +65,13 @@ def send_data():
         z = [pnt[2] if not np.isnan(pnt[2]) else None for pnt in merged_skeleton]
 
         if use_robot:
-            robot_p = dtrs[n_devices+2].receive_data()[0]
-            caps_radius = dtrs[n_devices+2].receive_data()[1]
-            robot_q = dtrs[n_devices+2].receive_data()[2]
+            # Read one complete message per topic. Conflate sockets keep only
+            # the newest sample, so calling receive_data() again for every field
+            # mixed values from different control steps.
+            robot_data = dtrs[n_devices+2].receive_data()
+            robot_p = robot_data[0]
+            caps_radius = robot_data[1]
+            robot_q = robot_data[2]
 
             x_robot = [pnt[0] if not np.isnan(pnt[0]) else None for pnt in robot_p]
             y_robot = [pnt[1] if not np.isnan(pnt[1]) else None for pnt in robot_p]
@@ -75,20 +79,15 @@ def send_data():
             q_robot = [q if not np.isnan(q) else None for q in robot_q]
             radius = [radius if not np.isnan(radius) else None for radius in caps_radius]
 
-            # c_h = dtrs[n_devices+3].receive_data()[0]
-            # c_r = dtrs[n_devices+3].receive_data()[1]
+            traj_data = dtrs[n_devices+3].receive_data()
+            p_real = traj_data[0]
+            p_r = traj_data[1]
+            collision = bool(traj_data[2])
+            status = str(traj_data[3]) if len(traj_data) > 3 else "running"
 
-            # p_real = dtrs[n_devices+4].receive_data()[0]
-            # p_r = dtrs[n_devices+4].receive_data()[1]
-
-            p_real = dtrs[n_devices+3].receive_data()[0]
-            p_r = dtrs[n_devices+3].receive_data()[1]
-            collision = dtrs[n_devices+3].receive_data()[2]
-
-            # msg = {"x": x, "y": y, "z": z, "x_robot": x_robot, "y_robot": y_robot, "z_robot": z_robot,
-            #  "q_robot": q_robot, "radius": radius, "c_h": c_h, "c_r": c_r, "p_real": p_real, "p_r": p_r}
             msg = {"x": x, "y": y, "z": z, "x_robot": x_robot, "y_robot": y_robot, "z_robot": z_robot,
-             "q_robot": q_robot, "radius": radius, "p_real": p_real, "p_r": p_r, "collision": collision}
+             "q_robot": q_robot, "radius": radius, "p_real": p_real, "p_r": p_r,
+             "collision": collision, "status": status}
         else:
             msg = {"x": x, "y": y, "z": z}
 

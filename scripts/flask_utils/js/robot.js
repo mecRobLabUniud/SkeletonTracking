@@ -218,6 +218,7 @@ updateCamera();
 // Update plot
 // ─────────────────────────────────────────────────────────────────────────────
 let do_once = true;
+const robotStatusEl = document.getElementById("robot_status");
 function update_plot() {
     socket.on('update_plot', function (point) {
         console.log("point.q_robot");
@@ -229,6 +230,13 @@ function update_plot() {
                 robot_base = [point.x_robot[0], point.y_robot[0], point.z_robot[0]];
                 do_once = false;
             }
+        }
+
+        // The status arrives with the same socket message as the robot pose,
+        // so the label cannot lead or lag the visible motion.
+        if (point.status !== undefined && robotStatusEl !== null) {
+            robotStatusEl.textContent = `Robot: ${point.status}`;
+            robotStatusEl.className = point.status;
         }
         
         updateKinematics();
