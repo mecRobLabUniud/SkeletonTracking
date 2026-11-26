@@ -39,6 +39,10 @@ const double dt = 1.0 / rate_hz;
 const double stopping_time = 0.25;
 const double velocity_PFL = 0.1;
 const double pause_after_collision = 0.5;
+// Resume hysteresis: a few safe samples outweigh occasional unsafe ones, so
+// the state does not flicker while the human is close to the robot.
+constexpr int resume_score_target = 30;  // ~0.5 s of net-safe samples at 60 Hz
+constexpr int resume_unsafe_penalty = 2;
 std::vector<double> rh = {{0.16, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.1, 0.1, 0.16, 0.15}};
 const double rv = 0.085;
 constexpr double WORKSPACE_RADIUS          = 0.9;  // meters, from robot base
@@ -260,7 +264,32 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         if (s == "collision")   return 2;
         return -1;
     };
+    // After a rebuild, the sample indices of nominal_traj.wp change. Find the
+    // sample that matches the current robot state so playback can continue
+    // from that pose instead of jumping to an unrelated index.
+    const auto matching_sample_index = [](const Trajectory& traj,
+                                          const Eigen::VectorXd& q,
+                                          const Eigen::VectorXd& qd,
+                                          size_t hint) -> size_t {
+        if (traj.wp.empty()) return 0;
+        const auto cost = [&](size_t j) {
+            return (traj.wp[j].q - q).squaredNorm() +
+                   0.01 * (traj.wp[j].qd - qd).squaredNorm();
+        };
+        size_t best = std::min(hint, traj.wp.size() - 1);
+        double best_cost = cost(best);
+        for (size_t j = 0; j < traj.wp.size(); ++j) {
+            const double c = cost(j);
+            if (c < best_cost) {
+                best_cost = c;
+                best = j;
+            }
+        }
+        return best;
+    };
+
     std::string last_status;
+    int resume_score = 0;
     int i = 0;
     while (true) {
         if (r >= static_cast<int>(nominal_traj.wp.size())) break;
@@ -272,8 +301,8 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
         // Index of the sample of the nominal trajectory that is being tracked.
         // It is clamped, so that the last sample is never read out of range.
-        const size_t r_idx = std::min<size_t>(static_cast<size_t>(std::max(r, 0)),
-                                               nominal_traj.wp.size() - 1);
+        size_t r_idx = std::min<size_t>(static_cast<size_t>(std::max(r, 0)),
+                                        nominal_traj.wp.size() - 1);
 
         
         // ── Construction of obstacle and velocity term vectors ───────────────────────
@@ -321,13 +350,17 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         std::string status = collision ? "collision"
                                        : (exitflag ? "running" : "limited");
 
-        // Once the trajectory has been slowed down, the robot keeps following
-        // the low-speed trajectory (the limited -> running resume is disabled),
-        // so keep reporting "limited" instead of flickering to "running" every
-        // time SSMPFL happens to find the slowed sample feasible. Collision
-        // recovery is the only path back to the nominal speed.
-        if (limited && !collision && last_status != "collision") {
-            status = "limited";
+        // While limited, accumulate safe SSMPFL decisions before resuming.
+        // Occasional unsafe samples only push the score back, so the state does
+        // not flicker and a genuine clearance recovery can restore "running".
+        if (limited && !collision) {
+            resume_score += exitflag ? 1 : -resume_unsafe_penalty;
+            resume_score = std::clamp(resume_score, -resume_score_target,
+                                      resume_score_target);
+            status = (resume_score >= resume_score_target) ? "running" : "limited";
+        }
+        else {
+            resume_score = 0;
         }
 
         // ── Plays one waypoint at time ───────────────────────────────────────
@@ -422,22 +455,48 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             g_stop_count.fetch_add(1);  // R-STOPS: a genuine safety stop is triggered
             if (!limited) {
                 std::cout << "slow_down_trajectory" << std::endl;
-                slowdown_end = slow_down_trajctory(nominal_traj, robot, 
-                                                    nominal_traj.wp[r_idx].q, 
-                                                    nominal_traj.wp[r_idx].qd, 
-                                                    nominal_traj.wp[r_idx].qdd, 
-                                                    r_idx*dt, stopping_time, 
+                const Eigen::VectorXd q_stop = nominal_traj.wp[r_idx].q;
+                const Eigen::VectorXd qd_stop = nominal_traj.wp[r_idx].qd;
+                const Eigen::VectorXd qdd_stop = nominal_traj.wp[r_idx].qdd;
+                slowdown_end = slow_down_trajctory(nominal_traj, robot,
+                                                    q_stop, qd_stop, qdd_stop,
+                                                    r_idx*dt, stopping_time,
                                                     dt, velocity_PFL);
+                r = static_cast<int>(matching_sample_index(nominal_traj, q_stop, qd_stop, r_idx));
             }
             limited = true;
         }
         else if (status == "running" && last_status == "collision") {
-            restart_trajectory(nominal_traj, robot, 
-                                nominal_traj.wp[r_idx].q, 
-                                Eigen::VectorXd::Zero(7), 
-                                Eigen::VectorXd::Zero(7), 
-                                r_idx*dt, dt);
+            const Eigen::VectorXd q_cur = real_traj.wp[i].q;
+            const Eigen::VectorXd zero = Eigen::VectorXd::Zero(7);
+            restart_trajectory(nominal_traj, robot,
+                                q_cur, zero, zero,
+                                nominal_traj.wp[r_idx].timestamp, dt);
+            r = static_cast<int>(matching_sample_index(nominal_traj, q_cur, zero, r_idx)) + 1;
+            r_idx = std::min<size_t>(static_cast<size_t>(std::max(r, 0)),
+                                     nominal_traj.wp.size() - 1);
             limited = false;  // nominal-speed motion has been rebuilt
+        }
+        else if (status == "running" && last_status == "limited") {
+            if (limited) {
+                std::cout << "restart_trajectory" << std::endl;
+                const Waypoint& current = real_traj.wp[i];
+
+                // Rebuild from the actual robot state and its timestamp. The
+                // current trajectory's waypoints/timestamps were already
+                // updated by slow_down_trajctory(), so reloading here would
+                // produce indices that no longer match the played samples.
+                restart_trajectory(nominal_traj, robot,
+                                   current.q, current.qd, current.qdd,
+                                   current.timestamp, dt);
+
+                r = static_cast<int>(matching_sample_index(nominal_traj,
+                                                           current.q, current.qd, r)) + 1;
+                r_idx = std::min<size_t>(static_cast<size_t>(std::max(r, 0)),
+                                         nominal_traj.wp.size() - 1);
+                limited = false;
+                resume_score = 0;
+            }
         }
 
 
