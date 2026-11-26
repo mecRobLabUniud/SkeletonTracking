@@ -194,7 +194,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                             nominal_traj.wp[0].timestamp});
     Waypoint waypoint;
 
-    nominal_traj.status.push_back("running");
+    // nominal_traj.status.push_back("running");
     int r = 1;
     int kNumKeypoints = 11;
 
@@ -314,14 +314,13 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                                     nominal_traj.wp[r_idx].qdd, ro_vec, vo_vec, delta_vec);
 
         if (exitflag) {
-            nominal_traj.status.push_back("running");
+            real_traj.status.push_back("running");
         }
         else {
-            nominal_traj.status.push_back("limited");
+            real_traj.status.push_back("limited");
         }
-
         if (closest && closest->length <= HR_clearance[closest->ind_h]) {
-            nominal_traj.status.push_back("collision");
+            real_traj.status.push_back("collision");
         }
 
         // ── Plays one waypoint at time ───────────────────────────────────────
@@ -398,12 +397,12 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
 
 
-
+        // std::all_of(v.begin(), v.end(), [](bool b) { return b; });
 
 
 
         size_t slowdown_end = 0;
-        std::string status = nominal_traj.status[r_idx];
+        std::string status = real_traj.status[i];
         if (status == "limited" && last_status != "limited") {
             g_stop_count.fetch_add(1);  // R-STOPS: a genuine safety stop is triggered
             if (!limited) {
@@ -424,17 +423,17 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                                 Eigen::VectorXd::Zero(7), 
                                 r_idx*dt, dt);
         }
-        else if (status == "running" && last_status == "limited") {
-            if (limited) {
-                std::cout << "restart_trajectory" << std::endl;
-                restart_trajectory(nominal_traj, robot, 
-                                    nominal_traj.wp[r+1].q, 
-                                    nominal_traj.wp[r+1].qd, 
-                                    nominal_traj.wp[r+1].qdd, 
-                                    (r+1)*dt, dt);
-            }
-            limited = false;
-        }
+        // else if (status == "running" && last_status == "limited") {
+        //     if (limited) {
+        //         std::cout << "restart_trajectory" << std::endl;
+        //         restart_trajectory(nominal_traj, robot, 
+        //                             nominal_traj.wp[r+1].q, 
+        //                             nominal_traj.wp[r+1].qd, 
+        //                             nominal_traj.wp[r+1].qdd, 
+        //                             (r+1)*dt, dt);
+        //     }
+        //     limited = false;
+        // }
         
         // else if (nominal_traj.status == "limit" && last_status!= "limit") {
         //     status = "running";
@@ -499,7 +498,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                 break;
             }
             case 1:  {
-                if (status != last_status) std::cout << "[STATE] slowing down" << std::endl; 
+                if (status != last_status) std::cout << "[STATE] limited" << std::endl; 
 
                 while (r <= static_cast<int>(slowdown_end) && r < static_cast<int>(nominal_traj.wp.size())) {                   
                     std::cout << "++++++++++++++" << std::endl;
@@ -507,7 +506,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                     play_sample(waypoint, *closest);
                     ++i; ++r;
 
-                    nominal_traj.status.push_back("limited");
+                    real_traj.status.push_back("limited");
                 }
 
                 waypoint = nominal_traj.wp[r_idx];
@@ -516,7 +515,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                 break;
             }
             case 2:  {
-                if (status != last_status) std::cout << "[STATE] steady" << std::endl; 
+                if (status != last_status) std::cout << "[STATE] collision" << std::endl; 
                 waypoint = {nominal_traj.wp[r_idx].q, 
                             Eigen::VectorXd::Zero(7),
                             Eigen::VectorXd::Zero(7),
