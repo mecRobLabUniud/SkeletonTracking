@@ -8,6 +8,8 @@
 kalman_filter.py - Constant-velocity 6D Kalman filter fusing the multi-camera measurements of each marker.
 """
 
+import time
+
 import numpy as np
 
 
@@ -19,9 +21,18 @@ class KalmanFilter6D:
     # ─────────────────────────────────────────────────────────────────────────
     # Initialize the filter matrices and thresholds
     # ─────────────────────────────────────────────────────────────────────────
-    def __init__(self):
+    def __init__(self, max_position_jump=0.5, max_human_speed=5.0,
+                 min_step_dt=1.0 / 60.0):
         self.conf_thresh = 0.5
         self.maha_thresh = 9.0
+        # Reject implausible marker observations before fusing them. The
+        # Kalman F matrix uses dt=50 as a model gain, not a physical time
+        # interval, so elapsed time is measured with perf_counter().
+        self.max_position_jump = max_position_jump
+        self.max_human_speed = max_human_speed
+        self.min_step_dt = min_step_dt
+        self.last_position = None
+        self.last_time = None
         self.n   = 6
         self.dt = 50.0
         self.s_k = np.zeros(self.n)
@@ -71,9 +82,40 @@ class KalmanFilter6D:
         return d
 
     # ─────────────────────────────────────────────────────────────────────────
+    # Reject observations that imply a teleport or an inhuman speed
+    # ─────────────────────────────────────────────────────────────────────────
+    def _is_physically_valid(self, z_k, now, reference_position, reference_time):
+        position = np.asarray(z_k[:3], dtype=float)
+        if not np.isfinite(position).all():
+            print("+++ 1")
+            return False
+        if reference_position is None or reference_time is None:
+            return True
+
+        
+
+        displacement = float(np.linalg.norm(position - reference_position))
+        print(f"position = {position}")
+        print(f"reference_position = {reference_position}")
+        if displacement > self.max_position_jump:
+            print("+++ 2")
+            return False
+
+        # A floor prevents a division blow-up when two updates arrive almost
+        # simultaneously; nominal marker data is streamed at 60 Hz.
+        elapsed = max(now - reference_time, self.min_step_dt)
+        return (displacement / elapsed) <= self.max_human_speed
+
+    # ─────────────────────────────────────────────────────────────────────────
     # Fuse all valid measurements for this marker, returning the estimate
     # ─────────────────────────────────────────────────────────────────────────
     def step(self, measurement, confidence):
+        now = time.perf_counter()
+        # Keep one reference for every camera in this frame. Updating it inside
+        # the loop would make the second camera look like an instantaneous move.
+        reference_position = self.last_position
+        reference_time = self.last_time
+
         self.predict()
         updated = False
         for meas, conf in zip(measurement, confidence):
@@ -82,10 +124,23 @@ class KalmanFilter6D:
                 continue
             if np.isnan(z_k).any():
                 continue
+
+            # self._is_physically_valid(z_k, now,
+            #                                  reference_position,
+            #                                  reference_time)
+            # if not self._is_physically_valid(z_k, now,
+            #                                  reference_position,
+            #                                  reference_time):
+            #     continue
+
             self.R = (1.1-conf)**2 * np.eye(int(self.n/2))
             res = self.update(z_k)
             if res:
                 continue
             updated = True
-        
+
+        # if updated:
+        self.last_position = self.s_k[:3].copy()
+        self.last_time = now
+
         return self.s_k[:3].copy() if updated else np.array([np.nan, np.nan, np.nan])

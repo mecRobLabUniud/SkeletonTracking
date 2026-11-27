@@ -126,6 +126,64 @@ double computeAddedTime(const Eigen::VectorXd& q_end, const Eigen::VectorXd& q_c
 }
 
 
+namespace {
+
+// Estimated velocity/acceleration at every sparse waypoint. Passing these to
+// QuinticPolyTraj makes q, qd and qdd continuous across segment boundaries
+// instead of forcing every waypoint to be a full stop with zero acceleration.
+struct WaypointDerivatives {
+    std::vector<Eigen::VectorXd> qd;
+    std::vector<Eigen::VectorXd> qdd;
+};
+
+WaypointDerivatives estimate_waypoint_derivatives(
+        const std::vector<Eigen::VectorXd>& q,
+        const std::vector<double>& t,
+        double velocity_factor = 0.3,
+        double acceleration_factor = 0.1) {
+    const size_t m = std::min(q.size(), t.size());
+    WaypointDerivatives d;
+    if (m == 0) return d;
+
+    const int ndof = static_cast<int>(q[0].size());
+    d.qd.assign(m, Eigen::VectorXd::Zero(ndof));
+    d.qdd.assign(m, Eigen::VectorXd::Zero(ndof));
+    if (m < 3) return d;
+
+    static const KinematicsLimits limits;
+    const Eigen::VectorXd vmax = limits.qd_limits.row(1).transpose() * velocity_factor;
+    const Eigen::VectorXd amax = limits.qdd_limits.row(1).transpose() * acceleration_factor;
+
+    for (size_t i = 1; i + 1 < m; ++i) {
+        const double h = t[i] - t[i - 1];
+        const double k = t[i + 1] - t[i];
+        if (!(h > 0.0) || !(k > 0.0)) continue;
+
+        // Quadratic interpolation through (i-1, i, i+1). For uniform sampling
+        // these reduce to the usual central differences.
+        d.qd[i] = (k * k * (q[i] - q[i - 1]) + h * h * (q[i + 1] - q[i])) /
+                  (h * k * (h + k));
+        d.qdd[i] = 2.0 * ((q[i + 1] - q[i]) / k - (q[i] - q[i - 1]) / h) /
+                   (h + k);
+
+        d.qd[i] = d.qd[i].cwiseMax(-vmax).cwiseMin(vmax);
+        d.qdd[i] = d.qdd[i].cwiseMax(-amax).cwiseMin(amax);
+    }
+    return d;
+}
+
+// Keep externally supplied derivatives (resume/stop states) inside the same
+// safety envelope as the estimated ones.
+void clamp_derivatives(Eigen::VectorXd& qd, Eigen::VectorXd& qdd) {
+    static const KinematicsLimits limits;
+    const Eigen::VectorXd vmax = limits.qd_limits.row(1).transpose() * 0.3;
+    const Eigen::VectorXd amax = limits.qdd_limits.row(1).transpose() * 0.1;
+    if (qd.size() == vmax.size()) qd = qd.cwiseMax(-vmax).cwiseMin(vmax);
+    if (qdd.size() == amax.size()) qdd = qdd.cwiseMax(-amax).cwiseMin(amax);
+}
+
+}  // namespace
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Build a point-to-point trajectory from the waypoints of a trajectory set
 // ─────────────────────────────────────────────────────────────────────────────
@@ -208,6 +266,7 @@ Trajectory load_trajectory(RobotModel& robot, const std::string& c_dir, int n_tr
 
     // ── Segment assembly ────────────────────────────────────────────────────
     const size_t n_seg = q_robot.size() - 1;
+    const WaypointDerivatives deriv = estimate_waypoint_derivatives(q_robot, t_robot);
     std::vector<double> v_norm;
     int N = t_robot[t_robot.size() - 1]/dt;
     Trajectory traj;
@@ -224,7 +283,8 @@ Trajectory load_trajectory(RobotModel& robot, const std::string& c_dir, int n_tr
                       << std::endl;
             continue;
         }
-        build_p2p_traj(q_robot[i], q_robot[i + 1], &v_norm, traj, t_end, t, robot, dt);
+        build_p2p_traj(q_robot[i], q_robot[i + 1], &v_norm, traj, t_end, t, robot, dt,
+                       deriv.qd[i], deriv.qdd[i], deriv.qd[i + 1], deriv.qdd[i + 1]);
     }
 
     if (traj.wp.empty()) {
@@ -452,6 +512,16 @@ void restart_trajectory(Trajectory& traj, RobotModel& robot,
 
 
 
+    // Derivatives are re-estimated after the insertion. The resume state is
+    // forced on the new waypoint so both adjacent segments share exactly the
+    // same qd/qdd and the acceleration profile stays continuous.
+    WaypointDerivatives deriv = estimate_waypoint_derivatives(q_robot, t_robot);
+    if (ins < deriv.qd.size()) {
+        deriv.qd[ins] = qd_resume_c;
+        deriv.qdd[ins] = qdd_resume_c;
+        clamp_derivatives(deriv.qd[ins], deriv.qdd[ins]);
+    }
+
     // ── Partial segment assembly ────────────────────────────────────────────
     // The waypoints before the resume point are unchanged, so the samples of
     // the trajectory leading up to them are kept. Only the segment that ends
@@ -464,7 +534,6 @@ void restart_trajectory(Trajectory& traj, RobotModel& robot,
     // next restart finds the correct insertion segment.
     double t = t_robot[first_seg] / dt;
 
-    const Eigen::VectorXd zero = Eigen::VectorXd::Zero(q_resume_c.size());
     for (size_t i = first_seg; i + 1 < q_robot.size(); ++i) {
         const double t_end = t_robot[i + 1] - t_robot[i];
         if (t_end <= 0.0) {
@@ -474,21 +543,8 @@ void restart_trajectory(Trajectory& traj, RobotModel& robot,
                       << std::endl;
             continue;
         }
-        if (i == ins) {
-            // First segment after the resume point: inherit the motion the
-            // robot already had, so resuming does not look like a new stop.
-            build_p2p_traj(q_robot[i], q_robot[i + 1], nullptr, traj, t_end, t, robot, dt,
-                           qd_resume_c, qdd_resume_c, zero, zero);
-        }
-        else if (i == first_seg) {
-            // Rebuilt approach to the resume point: it must end with the
-            // current motion state to make the next segment continuous.
-            build_p2p_traj(q_robot[i], q_robot[i + 1], nullptr, traj, t_end, t, robot, dt,
-                           zero, zero, qd_resume_c, qdd_resume_c);
-        }
-        else {
-            build_p2p_traj(q_robot[i], q_robot[i + 1], nullptr, traj, t_end, t, robot, dt);
-        }
+        build_p2p_traj(q_robot[i], q_robot[i + 1], nullptr, traj, t_end, t, robot, dt,
+                       deriv.qd[i], deriv.qdd[i], deriv.qd[i + 1], deriv.qdd[i + 1]);
     }
 }
 
@@ -552,6 +608,21 @@ size_t stop_trajectory(Trajectory& traj, RobotModel& robot,
     // std::cout << std::endl;
 
 
+    // Re-estimate derivatives on the new sparse timeline. The first inserted
+    // waypoint keeps the robot's actual state, so the approach segment does not
+    // jump to zero velocity; the second one is the steady state reached at the
+    // end of the braking segment.
+    WaypointDerivatives deriv = estimate_waypoint_derivatives(q_robot, t_robot);
+    if (ins < deriv.qd.size()) {
+        deriv.qd[ins] = qd_stop_c;
+        deriv.qdd[ins] = qdd_stop_c;
+        clamp_derivatives(deriv.qd[ins], deriv.qdd[ins]);
+    }
+    if (ins + 1 < deriv.qd.size()) {
+        deriv.qd[ins + 1].setZero();
+        deriv.qdd[ins + 1].setZero();
+    }
+
     // ── Partial segment assembly ────────────────────────────────────────────
     // The waypoints before the stop point are unchanged, so the samples of the
     // trajectory leading up to them are kept. Only the segment that ends at
@@ -570,13 +641,8 @@ size_t stop_trajectory(Trajectory& traj, RobotModel& robot,
                       << std::endl;
             continue;
         }
-        if (i == ins) {
-            build_p2p_traj(q_robot[i], q_robot[i + 1], nullptr, traj, t_end, t, robot, dt,
-                           qd_stop_c, qdd_stop_c);
-        }
-        else {
-            build_p2p_traj(q_robot[i], q_robot[i + 1], nullptr, traj, t_end, t, robot, dt);
-        }
+        build_p2p_traj(q_robot[i], q_robot[i + 1], nullptr, traj, t_end, t, robot, dt,
+                       deriv.qd[i], deriv.qdd[i], deriv.qd[i + 1], deriv.qdd[i + 1]);
     }
 
     // Index of the last sample of the inserted stop: the stop segment is at
@@ -786,6 +852,29 @@ size_t slow_down_trajctory(Trajectory& traj, RobotModel& robot,
     t_data = t_robot;
 
 
+    // Velocity the robot keeps after the slow-down: same direction as the
+    // current motion, with magnitude equal to velocity_PFL.
+    Eigen::VectorXd v_slow = Eigen::VectorXd::Zero(qd_stop_c.size());
+    if (vd_norm > 1e-9) {
+        v_slow = qd_stop_c * (velocity_PFL / vd_norm);
+    }
+    Eigen::VectorXd a_slow = Eigen::VectorXd::Zero(qd_stop_c.size());
+    clamp_derivatives(v_slow, a_slow);
+
+    // Re-estimate derivatives on the re-timed timeline. The insertion keeps the
+    // actual robot state, and the point after the braking segment starts the
+    // slow-speed cruise with zero acceleration.
+    WaypointDerivatives deriv = estimate_waypoint_derivatives(q_robot_temp, t_robot_temp);
+    if (ins < deriv.qd.size()) {
+        deriv.qd[ins] = qd_stop_c;
+        deriv.qdd[ins] = qdd_stop_c;
+        clamp_derivatives(deriv.qd[ins], deriv.qdd[ins]);
+    }
+    if (ins + 1 < deriv.qd.size()) {
+        deriv.qd[ins + 1] = v_slow;
+        deriv.qdd[ins + 1].setZero();
+    }
+
     // ── Partial segment assembly ────────────────────────────────────────────────
     // The waypoints before the slow-down point are unchanged, so the samples of
     // the trajectory leading up to them are kept. Only the segment that ends at
@@ -796,13 +885,6 @@ size_t slow_down_trajctory(Trajectory& traj, RobotModel& robot,
     const size_t keep = truncate_trajectory(traj, sampled_prefix(t_robot_temp, first_seg, dt));
     double t = t_robot_temp[first_seg] / dt;
 
-    // Velocity the robot keeps after the slow-down: same direction as the
-    // current motion, with magnitude equal to velocity_PFL.
-    Eigen::VectorXd v_slow = Eigen::VectorXd::Zero(qd_stop_c.size());
-    if (vd_norm > 1e-9) {
-        v_slow = qd_stop_c * (velocity_PFL / vd_norm);
-    }
-
     for (size_t i = first_seg; i + 1 < q_robot_temp.size(); ++i) {
         const double t_end = t_robot_temp[i + 1] - t_robot_temp[i];
         if (t_end <= 0.0) {
@@ -812,30 +894,8 @@ size_t slow_down_trajctory(Trajectory& traj, RobotModel& robot,
                       << std::endl;
             continue;
         }
-        if (i == ins) {
-            // Decelerate from the current velocity to velocity_PFL at the
-            // slow-down point instead of coming to a full stop.
-            build_p2p_traj(q_robot_temp[i], q_robot_temp[i + 1], nullptr, traj, t_end, t, robot, dt,
-                           qd_stop_c, qdd_stop_c, v_slow);
-        }
-        else if (i == ins + 1) {
-            // Keep the whole remaining trajectory at velocity_PFL: start each
-            // segment at velocity_PFL so the peak velocity stays constant until
-            // the end of the nominal trajectory.
-            build_p2p_traj(q_robot_temp[i], q_robot_temp[i + 1], nullptr, traj, t_end, t, robot, dt,
-                           v_slow);
-        }
-        else if (i == first_seg && ins > 0) {
-            // Approach the slow-down point with the velocity the robot already
-            // has, so the deceleration segment starts without a qd jump.
-            build_p2p_traj(q_robot_temp[i], q_robot_temp[i + 1], nullptr, traj, t_end, t, robot, dt,
-                           Eigen::VectorXd::Zero(qd_stop_c.size()),
-                           Eigen::VectorXd::Zero(qdd_stop_c.size()),
-                           qd_stop_c, qdd_stop_c);
-        }
-        else {
-            build_p2p_traj(q_robot_temp[i], q_robot_temp[i + 1], nullptr, traj, t_end, t, robot, dt);
-        }
+        build_p2p_traj(q_robot_temp[i], q_robot_temp[i + 1], nullptr, traj, t_end, t, robot, dt,
+                       deriv.qd[i], deriv.qdd[i], deriv.qd[i + 1], deriv.qdd[i + 1]);
     }
 
     // Index of the last sample of the inserted slow-down segment: the segment

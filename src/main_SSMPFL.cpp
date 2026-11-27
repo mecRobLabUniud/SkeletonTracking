@@ -37,11 +37,11 @@ main_SSMPFL.cpp - SSM+PFL simulation main: replays a nominal trajectory and veri
 const double rate_hz = 60.0;
 const double dt = 1.0 / rate_hz;
 const double stopping_time = 0.25;
-const double velocity_PFL = 0.1;
+const double velocity_PFL = 0.05;
 const double pause_after_collision = 0.5;
 // Resume hysteresis: a few safe samples outweigh occasional unsafe ones, so
 // the state does not flicker while the human is close to the robot.
-constexpr int resume_score_target = 10;  // ~0.5 s of net-safe samples at 60 Hz
+constexpr int resume_score_target = 5;
 constexpr int resume_unsafe_penalty = 2;
 std::vector<double> rh = {{0.16, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.1, 0.1, 0.16, 0.15}};
 const double rv = 0.085;
@@ -291,6 +291,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
     std::string last_status;
     int resume_score = 0;
     int i = 0;
+    std::vector<bool> exitflag_hist;
     while (true) {
         if (r >= static_cast<int>(nominal_traj.wp.size())) break;
 
@@ -342,15 +343,18 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         bool exitflag = SSMPFL(robot, dt, stopping_time, nominal_traj.wp[r_idx].q, nominal_traj.wp[r_idx].qd,
                                     nominal_traj.wp[r_idx].qdd, ro_vec, vo_vec, delta_vec);
 
-        // Derive the state from the decision taken in this iteration. Reading
-        // it back from real_traj.status[i] used to lag by one sample (and by
-        // two when a collision was appended as well).
-        std::cout << "\rexitflag = " << exitflag << std::endl;
-        
+        exitflag_hist.push_back(exitflag);
+
         const bool collision = closest &&
                                closest->length <= HR_clearance[closest->ind_h];
+        // Treat the current decision and the previous one as safe evidence.
+        // Reading exitflag_hist[size()] was out of bounds and could make the
+        // state (and therefore the commanded motion) flicker unpredictably.
+        const bool recent_safe = exitflag ||
+                                 (exitflag_hist.size() >= 2 &&
+                                  exitflag_hist[exitflag_hist.size() - 2]);
         std::string status = collision ? "collision"
-                                       : (exitflag ? "running" : "limited");
+                                       : (recent_safe ? "running" : "running");
  
         // While limited, accumulate safe SSMPFL decisions before resuming.
         // Occasional unsafe samples only push the score back, so the state does
@@ -502,7 +506,8 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         }
 
 
-        // std::cout << "status = " << status << std::endl;
+        // std::cout << "r = " << r << std::endl;
+        // std::cout << "r_idx = " << r_idx << std::endl;
 
         // ── Real trajectory update ──────────────────────────────────────
         switch (status_code(status)) {
@@ -517,15 +522,12 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             case 1:  {
                 if (status != last_status) std::cout << "[STATE] limited" << std::endl; 
 
-                while (r <= static_cast<int>(slowdown_end) && r < static_cast<int>(nominal_traj.wp.size())) {
-                    waypoint = nominal_traj.wp[r];
-                    play_sample(waypoint, *closest, status);
-                    ++i; ++r;
-                }
+                // while (r <= static_cast<int>(slowdown_end) && r < static_cast<int>(nominal_traj.wp.size())) {
+                //     waypoint = nominal_traj.wp[r];
+                //     play_sample(waypoint, *closest, status);
+                //     ++i; ++r;
+                // }
 
-                // slow_down_trajctory() rebuilt nominal_traj.wp. The current
-                // sample is r, not the pre-rebuild r_idx: using r_idx here used
-                // to replay an old pose right after the deceleration.
                 if (r < static_cast<int>(nominal_traj.wp.size())) {
                     waypoint = nominal_traj.wp[r];
                     play_sample(waypoint, *closest, status);

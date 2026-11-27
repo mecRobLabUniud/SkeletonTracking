@@ -41,7 +41,7 @@ const double velocity_PFL = 0.4;
 const double pause_after_collision = 0.5;
 // Resume hysteresis: a few safe samples outweigh occasional unsafe ones, so
 // the state does not flicker while the human is close to the robot.
-constexpr int resume_score_target = 10;  // ~0.5 s of net-safe samples at 60 Hz
+constexpr int resume_score_target = 5;
 constexpr int resume_unsafe_penalty = 2;
 std::vector<double> rh = {{0.16, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.1, 0.1, 0.16, 0.15}};
 const double rv = 0.085;
@@ -291,6 +291,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
     std::string last_status;
     int resume_score = 0;
     int i = 0;
+    std::vector<bool> exitflag_hist;
     while (true) {
         if (r >= static_cast<int>(nominal_traj.wp.size())) break;
 
@@ -324,31 +325,27 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             delta_vec.push_back(-(-(HR_clearance[j] + v_o.norm() * stopping_time) / stopping_time + velocity_PFL) * stopping_time);
         }
 
-        // ── C-ACT-WS / R-IDLE bookkeeping ────────────────────────────────────
-        const bool robot_active = nominal_traj.wp[r_idx].qd.norm() > ROBOT_ACTIVE_VEL_THRESH;
-        if (robot_active && humanInWorkspace(skeleton)) {
-            g_concurrent_ws_time += dt;
-        }
-        if (robot_active) {
-            flushIdleStreak();
-        } else {
-            g_idle_streak_duration += dt;
-        }
+        
 
         // ── Core SSM, PFL and escape trajectory computation ──────────────────────────
         std::optional<DistanceResult> closest = human_to_robot_distance(skeleton, robot, real_traj.wp[i].q);
 
         SSMPFLResult res = SSMPFLescape(robot, dt, stopping_time, real_traj.wp[i].q, real_traj.wp[i].qd,
                                 nominal_traj.wp[r_idx].p, nominal_traj.wp[r_idx].pd, nominal_traj.wp[r_idx].q,
-                                ro_vec, vo_vec, delta_vec);
+                                real_traj.wp[i].qdd, ro_vec, vo_vec, delta_vec);
 
-        // Derive the state from the decision taken in this iteration. Reading
-        // it back from a lagged status used to desynchronise the console, the
-        // published pose and the safety reaction.
+        exitflag_hist.push_back(res.exitflag);
+
         const bool collision = closest &&
                                closest->length <= HR_clearance[closest->ind_h];
+        // Treat the current decision and the previous one as safe evidence.
+        // Reading exitflag_hist[size()] was out of bounds and could make the
+        // state (and therefore the commanded motion) flicker unpredictably.
+        const bool recent_safe = res.exitflag ||
+                                 (exitflag_hist.size() >= 2 &&
+                                  exitflag_hist[exitflag_hist.size() - 2]);
         std::string status = collision ? "collision"
-                                       : (res.exitflag ? "running" : "limited");
+                                       : (recent_safe ? "running" : "limited");
 
         // While limited, accumulate safe SSMPFLescape decisions before resuming.
         // Occasional unsafe samples only push the score back, so the state does
@@ -433,7 +430,31 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
             next_time += std::chrono::milliseconds(period_ms);
             std::this_thread::sleep_until(next_time);
+
+
+            // ── C-ACT-WS / R-IDLE bookkeeping ────────────────────────────────────
+            const bool robot_active = real_traj.wp[r_idx].qd.norm() > ROBOT_ACTIVE_VEL_THRESH;
+            if (robot_active && humanInWorkspace(skeleton)) {
+                g_concurrent_ws_time += dt;
+            }
+            if (robot_active) {
+                flushIdleStreak();
+            } else {
+                g_idle_streak_duration += dt;
+            }
         };
+
+
+
+
+
+
+
+
+
+
+
+
 
         size_t slowdown_end = 0;
         if (status == "limited" && last_status != "limited") {
@@ -469,7 +490,8 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             // is played so the QP reacts to the rebuilt trajectory.
             res = SSMPFLescape(robot, dt, stopping_time, real_traj.wp[i].q, real_traj.wp[i].qd,
                                 nominal_traj.wp[r_idx].p, nominal_traj.wp[r_idx].pd,
-                                nominal_traj.wp[r_idx].q, ro_vec, vo_vec, delta_vec);
+                                nominal_traj.wp[r_idx].q, real_traj.wp[i].qdd,
+                                ro_vec, vo_vec, delta_vec);
         }
         else if (status == "running" && last_status == "limited") {
             if (limited) {
@@ -493,11 +515,13 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
                 res = SSMPFLescape(robot, dt, stopping_time, real_traj.wp[i].q, real_traj.wp[i].qd,
                                     nominal_traj.wp[r_idx].p, nominal_traj.wp[r_idx].pd,
-                                    nominal_traj.wp[r_idx].q, ro_vec, vo_vec, delta_vec);
+                                    nominal_traj.wp[r_idx].q, real_traj.wp[i].qdd,
+                                    ro_vec, vo_vec, delta_vec);
             }
         }
 
-        std::cout << "status = " << status << std::endl;
+        // std::cout << "r = " << r << std::endl;
+        // std::cout << "r_idx = " << r_idx << std::endl;
 
         // ── Real trajectory update ──────────────────────────────────────
         switch (status_code(status)) {
@@ -512,15 +536,12 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             case 1:  {
                 if (status != last_status) std::cout << "[STATE] limited" << std::endl;
 
-                while (r <= static_cast<int>(slowdown_end) && r < static_cast<int>(nominal_traj.wp.size())) {
-                    waypoint = nominal_traj.wp[r];
-                    play_sample(waypoint, *closest, status);
-                    ++i; ++r;
-                }
+                // while (r <= static_cast<int>(slowdown_end) && r < static_cast<int>(nominal_traj.wp.size())) {
+                //     waypoint = nominal_traj.wp[r];
+                //     play_sample(waypoint, *closest, status);
+                //     ++i; ++r;
+                // }
 
-                // slow_down_trajctory() rebuilt nominal_traj.wp. The current
-                // sample is r, not the pre-rebuild r_idx: using r_idx here
-                // would replay an old pose right after the deceleration.
                 if (r < static_cast<int>(nominal_traj.wp.size())) {
                     waypoint = nominal_traj.wp[r];
                     play_sample(waypoint, *closest, status);

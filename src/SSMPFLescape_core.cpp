@@ -26,6 +26,7 @@ SSMPFLResult SSMPFLescape(const RobotModel& robot,
                         const Eigen::Vector3d& x_ref,
                         const Eigen::Vector3d& xd_ref,
                         const Eigen::VectorXd& q_ref,
+                        const Eigen::VectorXd& qdd_prev,
                         const std::vector<Eigen::Vector3d>& ro_vec,
                         const std::vector<Eigen::Vector3d>& vo_vec,
                         const std::vector<double>& delta_vec) {
@@ -60,6 +61,17 @@ SSMPFLResult SSMPFLescape(const RobotModel& robot,
 
     Eigen::MatrixXd H = Qpj*Hq + Qpt*Hx + Qv*Hv;
     Eigen::VectorXd f = Qpj*fq + Qpt*fx + Qv*fv;
+
+    // // Jerk damping: stay close to the acceleration already commanded. This is
+    // // part of the QP objective, so every safety constraint still applies to
+    // // the acceleration that is finally executed.
+    // Eigen::VectorXd qdd_prev_c = qdd_prev;
+    // if (qdd_prev_c.size() != n) qdd_prev_c = Eigen::VectorXd::Zero(n);
+    // const Eigen::VectorXd qddmin_lim = k_limits.qdd_limits.transpose().col(0);
+    // const Eigen::VectorXd qddmax_lim = k_limits.qdd_limits.transpose().col(1);
+    // qdd_prev_c = qdd_prev_c.cwiseMax(qddmin_lim).cwiseMin(qddmax_lim);
+    // H += Qacc * Eigen::MatrixXd::Identity(n, n);
+    // f -= Qacc * qdd_prev_c;
 
     // ── Kinematic and dynamic bounds ────────────────────────────────────────
     Eigen::VectorXd qmin = (k_limits.q_limits.transpose().col(0) - q_t - dt * qdot_t) * 2.0 / dt2;

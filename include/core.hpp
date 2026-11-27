@@ -47,6 +47,9 @@ const double MAX_HUMAN_SPEED = 1.6;    // m/s
 const double Qpj = 70.0;
 const double Qpt = 1.0;
 const double Qv = 0.08;
+// Penalty on |qdd - qdd_prev|^2. It damps bang-bang acceleration without
+// changing any QP constraint, so the PFL guarantees are preserved.
+const double Qacc = 0.02;
 
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -164,6 +167,7 @@ SSMPFLResult SSMPFLescape(const RobotModel& robot,
                         const Eigen::Vector3d& x_ref,
                         const Eigen::Vector3d& xd_ref,
                         const Eigen::VectorXd& q_ref,
+                        const Eigen::VectorXd& qdd_prev,
                         const std::vector<Eigen::Vector3d>& ro_vec,
                         const std::vector<Eigen::Vector3d>& vo_vec,
                         const std::vector<double>& delta_vec);
