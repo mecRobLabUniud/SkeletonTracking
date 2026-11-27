@@ -23,6 +23,23 @@ std::vector<Eigen::VectorXd> q_robot;
 std::vector<double> t_robot;
 std::vector<double> t_data;  // mirror of t_robot, kept for the debug dumps below
 
+// Peak velocity/acceleration of the trajectory as it was loaded, before any
+// slow-down or resume rebuild modifies q_robot/t_robot. computeAddedTime uses
+// these values so every resume targets the same reference speed.
+double reference_v_peak = 0.0;
+double reference_a_peak = 0.0;
+
+void update_reference_dynamics(const Trajectory& traj) {
+    reference_v_peak = 0.0;
+    reference_a_peak = 0.0;
+    for (const Waypoint& wp : traj.wp) {
+        reference_v_peak = std::max(reference_v_peak,
+                                    wp.qd.cwiseAbs().maxCoeff());
+        reference_a_peak = std::max(reference_a_peak,
+                                    wp.qdd.cwiseAbs().maxCoeff());
+    }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Sample a quintic polynomial trajectory between x0 and x1
 // ─────────────────────────────────────────────────────────────────────────────
@@ -107,22 +124,40 @@ double computeAddedTime(const Eigen::VectorXd& q_end, const Eigen::VectorXd& q_c
 {
     static const KinematicsLimits limits;
 
-    // Upper limits (row 1) as column vectors
+    // Peaks of the original reference trajectory, captured right after it is
+    // built from q_robot/t_robot and before any slow-down/resume rebuild
+    // mutates those vectors. The resume segment is timed as a trapezoid whose
+    // cruise velocity is the reference peak velocity.
     const Eigen::VectorXd q_p_lim  = limits.qd_limits.row(1).transpose();
     const Eigen::VectorXd q_pp_lim = limits.qdd_limits.row(1).transpose();
 
+    double v_peak = std::min(reference_v_peak, q_p_lim.minCoeff());
+    if (!(v_peak > 1e-9)) v_peak = q_p_lim.minCoeff();
+    // Acceleration is taken from the same original reference trajectory, so
+    // the trapezoid uses the reference's own motion envelope and reaches its
+    // peak velocity whenever the remaining displacement is long enough.
+    double a_path = std::min(reference_a_peak, q_pp_lim.minCoeff());
+    if (!(a_path > 1e-9)) a_path = q_pp_lim.minCoeff();
+
+    // Scalar path displacement of the most constrained joint, as in
+    // limit_velocity(): one trapezoidal profile shared by all joints.
     const Eigen::VectorXd dq = q_end - q_c;
+    const double d_path = dq.cwiseAbs().maxCoeff();
+    if (!(d_path > 1e-12)) return 0.5;
 
-    // Velocity-limited time
-    const Eigen::VectorXd vect_t_vel = 5*(15.0 * dq).cwiseQuotient(8.0 * q_p_lim);
-    const double t_vel = vect_t_vel.cwiseAbs().maxCoeff();
+    const double d_acc = v_peak * v_peak / (2.0 * a_path);
 
-    // Acceleration-limited time
-    const Eigen::VectorXd vect_t_acc = 5*(10.0 * dq).cwiseQuotient(std::sqrt(3.0) * q_pp_lim);
-    const double t_acc = vect_t_acc.cwiseAbs().cwiseSqrt().maxCoeff();
+    double t_trap;
+    if (2.0 * d_acc < d_path) {
+        // Trapezoid: accelerate to the reference peak, cruise, decelerate.
+        t_trap = d_path / v_peak + v_peak / a_path;
+    } else {
+        // The segment is too short to reach the reference peak: triangular.
+        t_trap = 2.0 * std::sqrt(d_path / a_path);
+    }
 
-    // Enforce minimum duration of 0.5 s
-    return std::max({t_vel, t_acc, 0.5});
+    // Preserve the existing minimum duration for short resume segments.
+    return std::max({t_trap, 0.5});
 }
 
 
@@ -297,6 +332,10 @@ Trajectory load_trajectory(RobotModel& robot, const std::string& c_dir, int n_tr
     for (double x : v_norm) v_rms += x * x;
     v_rms = std::sqrt(v_rms / v_norm.size());
 
+    // Capture the peaks of the original reference before any rebuild mutates
+    // q_robot/t_robot. computeAddedTime() uses them for its trapezoid.
+    update_reference_dynamics(traj);
+
     return traj;
 }
 
@@ -328,225 +367,7 @@ size_t truncate_trajectory(Trajectory& traj, size_t n_keep) {
 }  // namespace
 
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Rebuild a point-to-point trajectory from the waypoints of a trajectory set
-// ─────────────────────────────────────────────────────────────────────────────
-void old_restart_trajectory(Trajectory& traj, RobotModel& robot,
-                        const Eigen::VectorXd& q_restart,
-                        const double& t_restart, double dt) {
-    // The restart configuration usually references an element of traj
-    // (traj.wp[r_idx].q), which is modified below: work on a copy.
-    const Eigen::VectorXd q_restart_c = q_restart;
 
-    // ── Restart time ────────────────────────────────────────────────────────
-    // Only the waypoints whose timestamp is strictly smaller than the restart
-    // time are kept: the trajectory is rebuilt up to that point.
-    if (!(t_restart > 0.0)) return;
-
-    size_t ins = 0;
-    while (ins < t_robot.size() && t_robot[ins] < t_restart) ins++;
-
-    std::vector<Eigen::VectorXd> q_robot_temp;
-    std::vector<double> t_robot_temp;
-    q_robot_temp.reserve(q_robot.size() + 1);
-    t_robot_temp.reserve(q_robot.size() + 1);
-
-    // std::cout << std::endl;
-    // std::cout << "t_data: ";
-    // for (const auto& t : t_data) {
-    //     std::cout << t << " ";
-    // }
-    // std::cout << std::endl;
-    // std::cout << std::endl;
-
-    // Offset added to the recorded timestamps of the waypoints that are
-    // still to be reached. It is computed from the time actually left in
-    // the interrupted segment once the restart point is inserted.
-    double t_gap = 0.0;
-    for (size_t i = 0; i <= q_robot.size(); ++i) {
-        if (i == q_robot.size()) break;
-
-        // Reference times must come from the current sparse waypoint list; a
-        // separate copy can get out of sync once waypoints are inserted.
-        const double t_ref = t_robot[i];
-        if (i == ins) {
-            t_gap = t_restart + computeAddedTime(q_robot[i], q_restart_c) - t_ref;
-        }
-
-        if (i < ins) t_robot_temp.push_back(t_robot[i]);
-        else t_robot_temp.push_back(t_ref + t_gap);
-        q_robot_temp.push_back(q_robot[i]);
-    }
-
-    q_robot = q_robot_temp;
-    t_robot = t_robot_temp;
-    t_data = t_robot;
-
-    // std::cout << std::endl;
-    // std::cout << "t_robot: ";
-    // for (const auto& t : t_robot) {
-    //     std::cout << t << " ";
-    // }
-    // std::cout << std::endl;
-    // std::cout << std::endl;
-
-    // ── Partial segment assembly ────────────────────────────────────────────
-    // The waypoints before the restart point are unchanged, so the samples of
-    // the trajectory leading up to them are kept. Only the segment that ends
-    // at the newly inserted waypoint (ins - 1) and the following ones are
-    // rebuilt, starting from the insertion index.
-    const size_t first_seg = ins > 0 ? ins - 1 : 0;
-    const size_t keep = truncate_trajectory(traj, sampled_prefix(t_robot, first_seg, dt));
-    // Start the dense timestamps at the sparse waypoint time, not at keep*dt:
-    // after a re-time, those two clocks no longer coincide.
-    double t = t_robot[first_seg] / dt;
-
-    for (size_t i = first_seg; i + 1 < q_robot.size(); ++i) {
-        const double t_end = t_robot[i + 1] - t_robot[i];
-        if (t_end <= 0.0) {
-            // A segment with no duration carries no motion: skip it instead of
-            // building a degenerate polynomial (which would divide by zero).
-            std::cout << "Skipping segment " << i << ": its duration is not positive"
-                      << std::endl;
-            continue;
-        }
-        build_p2p_traj(q_robot[i], q_robot[i + 1], nullptr, traj, t_end, t, robot, dt);
-    }
-}
-
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Rebuild a point-to-point trajectory resuming from current motion status
-// ─────────────────────────────────────────────────────────────────────────────
-// Same structure as restart_trajectory, but the first rebuilt segment starts
-// from the current velocity and acceleration (qd_resume, qdd_resume) instead of
-// a steady status (zero velocity/acceleration), so the robot keeps its motion
-// momentum when resuming the remaining trajectory.
-// ─────────────────────────────────────────────────────────────────────────────
-void restart_trajectory(Trajectory& traj, RobotModel& robot,
-                       const Eigen::VectorXd& q_resume,
-                       const Eigen::VectorXd& qd_resume, const Eigen::VectorXd& qdd_resume,
-                       const double& t_resume, double dt) {
-    // The resume status usually references an element of traj
-    // (traj.wp[r_idx].q), which is modified below: work on copies.
-    const Eigen::VectorXd q_resume_c  = q_resume;
-    const Eigen::VectorXd qd_resume_c = qd_resume;
-    const Eigen::VectorXd qdd_resume_c = qdd_resume;
-
-    // std::cout << "q_resume_c = " << q_resume_c.transpose() << std::endl;
-
-    // ── Resume time ────────────────────────────────────────────────────────
-    // Only the waypoints whose timestamp is strictly smaller than the resume
-    // time are kept: the trajectory is rebuilt from that point onward.
-    if (!(t_resume > 0.0)) return;
-
-    size_t ins = 0;
-    while (ins < t_robot.size() && t_robot[ins] < t_resume) ins++;
-
-    std::vector<Eigen::VectorXd> q_robot_temp;
-    std::vector<double> t_robot_temp;
-    q_robot_temp.reserve(q_robot.size() + 1);
-    t_robot_temp.reserve(q_robot.size() + 1);
-
-
-    // std::cout << "q_robot (size " << q_robot.size() << "):\n";
-    // for (size_t i = 0; i < q_robot.size(); ++i) {
-    //     std::cout << "  [" << i << "] " << q_robot[i].transpose() << "\n";
-    // }
-// 
-    // std::cout << "t_robot (size " << t_robot.size() << "):\n";
-    // for (size_t i = 0; i < t_robot.size(); ++i) {
-    //     std::cout << "  [" << i << "] " << t_robot[i] << "\n";
-    // }
-
-
-
-
-    // Offset added to the recorded timestamps of the waypoints that are
-    // still to be reached. It is computed from the time actually left in
-    // the interrupted segment once the resume point is inserted.
-    double t_gap = 0.0;
-    for (size_t i = 0; i <= q_robot.size(); ++i) {
-        if (i == q_robot.size()) {
-            // The resume point is the new last waypoint.
-            if (i == ins) {
-                q_robot_temp.push_back(q_resume_c);
-                t_robot_temp.push_back(t_resume);
-            }
-            break;
-        }
-
-        // Reference times must come from the current sparse waypoint list; a
-        // separate copy can get out of sync once waypoints are inserted.
-        const double t_ref = t_robot[i];
-        if (i == ins) {
-            t_gap = t_resume + computeAddedTime(q_robot[i], q_resume_c) - t_ref;
-            q_robot_temp.push_back(q_resume_c);
-            t_robot_temp.push_back(t_resume);
-        }
-
-        if (i < ins) t_robot_temp.push_back(t_robot[i]);
-        else t_robot_temp.push_back(t_ref + t_gap);
-        q_robot_temp.push_back(q_robot[i]);
-    }
-
-    
-
-    q_robot = q_robot_temp;
-    t_robot = t_robot_temp;
-    t_data = t_robot;
-
-
-
-
-    // std::cout << "q_robot (size " << q_robot.size() << "):\n";
-    // for (size_t i = 0; i < q_robot.size(); ++i) {
-    //     std::cout << "  [" << i << "] " << q_robot[i].transpose() << "\n";
-    // }
-// 
-    // std::cout << "t_robot (size " << t_robot.size() << "):\n";
-    // for (size_t i = 0; i < t_robot.size(); ++i) {
-    //     std::cout << "  [" << i << "] " << t_robot[i] << "\n";
-    // }
-
-
-
-
-    // Derivatives are re-estimated after the insertion. The resume state is
-    // forced on the new waypoint so both adjacent segments share exactly the
-    // same qd/qdd and the acceleration profile stays continuous.
-    WaypointDerivatives deriv = estimate_waypoint_derivatives(q_robot, t_robot);
-    if (ins < deriv.qd.size()) {
-        deriv.qd[ins] = qd_resume_c;
-        deriv.qdd[ins] = qdd_resume_c;
-        clamp_derivatives(deriv.qd[ins], deriv.qdd[ins]);
-    }
-
-    // ── Partial segment assembly ────────────────────────────────────────────
-    // The waypoints before the resume point are unchanged, so the samples of
-    // the trajectory leading up to them are kept. Only the segment that ends
-    // at the resume point (ins - 1) and the following ones are rebuilt, starting
-    // from the insertion index. The first rebuilt segment starts from the
-    // current velocity and acceleration instead of a steady status.
-    const size_t first_seg = ins > 0 ? ins - 1 : 0;
-    const size_t keep = truncate_trajectory(traj, sampled_prefix(t_robot, first_seg, dt));
-    // Align the dense samples with the re-timed sparse waypoint clock so the
-    // next restart finds the correct insertion segment.
-    double t = t_robot[first_seg] / dt;
-
-    for (size_t i = first_seg; i + 1 < q_robot.size(); ++i) {
-        const double t_end = t_robot[i + 1] - t_robot[i];
-        if (t_end <= 0.0) {
-            // A segment with no duration carries no motion: skip it instead of
-            // building a degenerate polynomial (which would divide by zero).
-            std::cout << "Skipping segment " << i << ": its duration is not positive"
-                      << std::endl;
-            continue;
-        }
-        build_p2p_traj(q_robot[i], q_robot[i + 1], nullptr, traj, t_end, t, robot, dt,
-                       deriv.qd[i], deriv.qdd[i], deriv.qd[i + 1], deriv.qdd[i + 1]);
-    }
-}
 
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -653,104 +474,6 @@ size_t stop_trajectory(Trajectory& traj, RobotModel& robot,
 
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Build a point-to-point trajectory with a trapezoidal velocity profile.
-// ─────────────────────────────────────────────────────────────────────────────
-// Starts from a steady-status waypoint (zero velocity/acceleration), accelerates
-// to `velocity_PFL`, cruises at constant PFL velocity, and finally decelerates
-// to reach the following waypoint with zero velocity and acceleration. Each
-// phase is a quintic segment chained so the velocity is continuous while the
-// acceleration steps at the phase transitions (inherent to a trapezoidal
-// profile). Samples are appended to `traj` starting at `t_start`.
-// ─────────────────────────────────────────────────────────────────────────────
-void limit_velocity(Trajectory& traj, RobotModel& robot,
-                    const Eigen::VectorXd& q_start,
-                    const Eigen::VectorXd& q_end,
-                    const double& t_start, double dt,
-                    double velocity_PFL) {
-    // Kinematic limits (same source as computeAddedTime / restart_trajectory).
-    static const KinematicsLimits limits;
-    const Eigen::VectorXd a_max_lim = limits.qdd_limits.row(1).transpose();
-
-    const Eigen::VectorXd q_start_c = q_start;
-    const Eigen::VectorXd q_end_c = q_end;
-
-    // Path from q_start to q_end; path coordinate s in [0, d_max].
-    const Eigen::VectorXd D = q_end_c - q_start_c;
-    const double d_max = D.cwiseAbs().maxCoeff();
-    if (d_max <= 1e-12) {
-        // No motion: just append the end waypoint.
-        Waypoint wp;
-        wp.q = q_end_c;
-        wp.qd = Eigen::VectorXd::Zero(7);
-        wp.qdd = Eigen::VectorXd::Zero(7);
-        wp.p = robot.GetJointPose("panda_link8", q_end_c).translation();
-        wp.pd = Eigen::Vector3d::Zero();
-        wp.timestamp = t_start + dt;
-        traj.wp.push_back(wp);
-        return;
-    }
-    const Eigen::VectorXd u = D / d_max;  // unit direction along the path
-
-    // Common path acceleration: limited by the most constrained joint.
-    double a_path = a_max_lim.minCoeff();
-    if (a_path <= 1e-9) a_path = 1.0;
-
-    const double v_path = std::max(velocity_PFL, 1e-9);
-
-    // Trapezoidal velocity profile along the path coordinate.
-    const double d_acc = v_path * v_path / (2.0 * a_path);
-    double t_acc = 0.0, t_cruise = 0.0, t_dec = 0.0;
-    double s1 = 0.0, s2 = 0.0;
-    Eigen::VectorXd v_cruise = Eigen::VectorXd::Zero(7);
-
-    if (2.0 * d_acc < d_max) {
-        // Full trapezoid: accelerate, cruise at v_path, decelerate.
-        t_acc = v_path / a_path;
-        t_dec = v_path / a_path;
-        t_cruise = (d_max - 2.0 * d_acc) / v_path;
-        s1 = d_acc;
-        s2 = d_max - d_acc;
-        v_cruise = u * v_path;
-    } else {
-        // Short segment: triangular profile (cannot reach PFL).
-        const double v_peak = std::sqrt(a_path * d_max);
-        t_acc = v_peak / a_path;
-        t_dec = v_peak / a_path;
-        t_cruise = 0.0;
-        s1 = d_max / 2.0;
-        s2 = d_max / 2.0;
-        v_cruise = u * v_peak;
-    }
-
-    const Eigen::VectorXd q_1 = q_start_c + (s1 / d_max) * D;
-    const Eigen::VectorXd q_2 = q_start_c + (s2 / d_max) * D;
-
-    // Append one quintic sub-segment, advancing the sample counter `t` so that
-    // timestamps increase by dt (wp.timestamp = dt * t inside build_p2p_traj).
-    auto append_segment = [&](const Eigen::VectorXd& a, const Eigen::VectorXd& b,
-                              const Eigen::VectorXd& va, const Eigen::VectorXd& vb,
-                              double T, double& t) {
-        if (T <= 0.0) return;
-        const Eigen::VectorXd zero = Eigen::VectorXd::Zero(7);
-        build_p2p_traj(a, b, nullptr, traj, T, t, robot, dt, va, zero, vb, zero);
-        t += T;
-    };
-
-    // `t` is a sample index: wp.timestamp = dt * t, so start at t_start / dt so
-    // the first sample is stamped at t_start.
-    double t = t_start / dt;
-
-    // Phase 1: accelerate from steady status to cruise velocity.
-    append_segment(q_start_c, q_1,
-                   Eigen::VectorXd::Zero(7), v_cruise, t_acc, t);
-    // Phase 2: cruise at PFL velocity.
-    append_segment(q_1, q_2, v_cruise, v_cruise, t_cruise, t);
-    // Phase 3: decelerate to zero velocity/acceleration at the following waypoint.
-    append_segment(q_2, q_end_c, v_cruise, Eigen::VectorXd::Zero(7), t_dec, t);
-}
-
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Build a point-to-point slow-down trajectory.
 // ─────────────────────────────────────────────────────────────────────────────
 // Instead of completely stopping the robot, this function only slows it down:
@@ -802,6 +525,12 @@ size_t slow_down_trajctory(Trajectory& traj, RobotModel& robot,
     // std::cout << std::endl;
     // std::cout << std::endl;
 
+
+    std::cout << "t_data (size " << t_data.size() << "):\n";
+    for (size_t i = 0; i < t_data.size(); ++i) {
+        std::cout << "  [" << i << "] " << t_data[i] << "\n";
+    }
+
     // Offset added to the recorded timestamps of the waypoints that are
     // still to be reached. It is computed from the time actually left in
     // the interrupted segment once the restart point is inserted.
@@ -849,7 +578,6 @@ size_t slow_down_trajctory(Trajectory& traj, RobotModel& robot,
     // The sparse timeline was re-timed above: publish it as the new t_robot so
     // the next restart/resume inserts at the correct segment.
     t_robot = t_robot_temp;
-    t_data = t_robot;
 
 
     // Velocity the robot keeps after the slow-down: same direction as the
@@ -903,3 +631,159 @@ size_t slow_down_trajctory(Trajectory& traj, RobotModel& robot,
     const size_t slow_end = sampled_prefix(t_robot_temp, ins + 1, dt);
     return slow_end > 0 ? slow_end - 1 : 0;
 }
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Rebuild a point-to-point trajectory resuming from current motion status
+// ─────────────────────────────────────────────────────────────────────────────
+// Same structure as restart_trajectory, but the first rebuilt segment starts
+// from the current velocity and acceleration (qd_resume, qdd_resume) instead of
+// a steady status (zero velocity/acceleration), so the robot keeps its motion
+// momentum when resuming the remaining trajectory.
+// ─────────────────────────────────────────────────────────────────────────────
+void restart_trajectory(Trajectory& traj, RobotModel& robot,
+                       const Eigen::VectorXd& q_resume,
+                       const Eigen::VectorXd& qd_resume, const Eigen::VectorXd& qdd_resume,
+                       const double& t_resume, double dt) {
+    // The resume status usually references an element of traj
+    // (traj.wp[r_idx].q), which is modified below: work on copies.
+    const Eigen::VectorXd q_resume_c  = q_resume;
+    const Eigen::VectorXd qd_resume_c = qd_resume;
+    const Eigen::VectorXd qdd_resume_c = qdd_resume;
+
+    // std::cout << "q_resume_c = " << q_resume_c.transpose() << std::endl;
+
+    // ── Resume time ────────────────────────────────────────────────────────
+    // Only the waypoints whose timestamp is strictly smaller than the resume
+    // time are kept: the trajectory is rebuilt from that point onward.
+    if (!(t_resume > 0.0)) return;
+
+    size_t ins = 0;
+    while (ins < t_robot.size() && t_robot[ins] < t_resume) ins++;
+
+    std::vector<Eigen::VectorXd> q_robot_temp;
+    std::vector<double> t_robot_temp;
+    q_robot_temp.reserve(q_robot.size() + 1);
+    t_robot_temp.reserve(q_robot.size() + 1);
+
+
+    // std::cout << "q_robot (size " << q_robot.size() << "):\n";
+    // for (size_t i = 0; i < q_robot.size(); ++i) {
+    //     std::cout << "  [" << i << "] " << q_robot[i].transpose() << "\n";
+    // }
+// 
+    // std::cout << "t_robot (size " << t_robot.size() << "):\n";
+    // for (size_t i = 0; i < t_robot.size(); ++i) {
+    //     std::cout << "  [" << i << "] " << t_robot[i] << "\n";
+    // }
+
+
+
+
+    // // Offset added to the recorded timestamps of the waypoints that are
+    // // still to be reached. It is computed from the time actually left in
+    // // the interrupted segment once the resume point is inserted.
+    // double t_gap = 0.0;
+    // for (size_t i = 0; i <= q_robot.size(); ++i) {
+    //     if (i == q_robot.size()) {
+    //         // The resume point is the new last waypoint.
+    //         if (i == ins) {
+    //             q_robot_temp.push_back(q_resume_c);
+    //             t_robot_temp.push_back(t_resume);
+    //         }
+    //         break;
+    //     }
+// 
+    //     // Reference times must come from the current sparse waypoint list; a
+    //     // separate copy can get out of sync once waypoints are inserted.
+    //     const double t_ref = t_robot[i];
+    //     if (i == ins) {
+    //         t_gap = t_resume + computeAddedTime(q_robot[i], q_resume_c) - t_ref;
+    //         q_robot_temp.push_back(q_resume_c);
+    //         t_robot_temp.push_back(t_resume);
+    //     }
+// 
+    //     if (i < ins) t_robot_temp.push_back(t_robot[i]);
+    //     else t_robot_temp.push_back(t_ref + t_gap);
+    //     q_robot_temp.push_back(q_robot[i]);
+    // }
+
+
+    std::cout << "t_data (size " << t_data.size() << "):\n";
+    for (size_t i = 0; i < t_data.size(); ++i) {
+        std::cout << "  [" << i << "] " << t_data[i] << "\n";
+    }
+
+
+    double t_gap = 0.0;
+    for (size_t i = 0; i <= q_robot.size(); ++i) {
+        double t_ref = t_data[t_data.size() - (q_robot.size() - i)];
+        if (i == ins) {
+            t_gap = t_resume + computeAddedTime(q_robot[i], q_resume_c) - t_ref;
+            q_robot_temp.push_back(q_resume_c);
+            t_robot_temp.push_back(t_resume);
+        }
+
+        if (i == q_robot.size()) break;
+        i < ins ? t_robot_temp.push_back(t_robot[i]) : t_robot_temp.push_back(t_ref + t_gap);
+        q_robot_temp.push_back(q_robot[i]);
+    }
+
+    
+
+    q_robot = q_robot_temp;
+    t_robot = t_robot_temp;
+    t_data = t_robot;
+
+
+
+
+    // std::cout << "q_robot (size " << q_robot.size() << "):\n";
+    // for (size_t i = 0; i < q_robot.size(); ++i) {
+    //     std::cout << "  [" << i << "] " << q_robot[i].transpose() << "\n";
+    // }
+// 
+    std::cout << "t_data (size " << t_data.size() << "):\n";
+    for (size_t i = 0; i < t_data.size(); ++i) {
+        std::cout << "  [" << i << "] " << t_data[i] << "\n";
+    }
+
+
+
+
+    // Derivatives are re-estimated after the insertion. The resume state is
+    // forced on the new waypoint so both adjacent segments share exactly the
+    // same qd/qdd and the acceleration profile stays continuous.
+    WaypointDerivatives deriv = estimate_waypoint_derivatives(q_robot, t_robot);
+    if (ins < deriv.qd.size()) {
+        deriv.qd[ins] = qd_resume_c;
+        deriv.qdd[ins] = qdd_resume_c;
+        clamp_derivatives(deriv.qd[ins], deriv.qdd[ins]);
+    }
+
+    // ── Partial segment assembly ────────────────────────────────────────────
+    // The waypoints before the resume point are unchanged, so the samples of
+    // the trajectory leading up to them are kept. Only the segment that ends
+    // at the resume point (ins - 1) and the following ones are rebuilt, starting
+    // from the insertion index. The first rebuilt segment starts from the
+    // current velocity and acceleration instead of a steady status.
+    const size_t first_seg = ins > 0 ? ins - 1 : 0;
+    const size_t keep = truncate_trajectory(traj, sampled_prefix(t_robot, first_seg, dt));
+    // Align the dense samples with the re-timed sparse waypoint clock so the
+    // next restart finds the correct insertion segment.
+    double t = t_robot[first_seg] / dt;
+
+    for (size_t i = first_seg; i + 1 < q_robot.size(); ++i) {
+        const double t_end = t_robot[i + 1] - t_robot[i];
+        if (t_end <= 0.0) {
+            // A segment with no duration carries no motion: skip it instead of
+            // building a degenerate polynomial (which would divide by zero).
+            std::cout << "Skipping segment " << i << ": its duration is not positive"
+                      << std::endl;
+            continue;
+        }
+        build_p2p_traj(q_robot[i], q_robot[i + 1], nullptr, traj, t_end, t, robot, dt,
+                       deriv.qd[i], deriv.qdd[i], deriv.qd[i + 1], deriv.qdd[i + 1]);
+    }
+}
+

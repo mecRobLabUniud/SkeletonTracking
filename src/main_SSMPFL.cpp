@@ -37,7 +37,7 @@ main_SSMPFL.cpp - SSM+PFL simulation main: replays a nominal trajectory and veri
 const double rate_hz = 60.0;
 const double dt = 1.0 / rate_hz;
 const double stopping_time = 0.25;
-const double velocity_PFL = 0.05;
+const double velocity_PFL = 0.2;
 const double pause_after_collision = 0.5;
 // Resume hysteresis: a few safe samples outweigh occasional unsafe ones, so
 // the state does not flicker while the human is close to the robot.
@@ -354,7 +354,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                                  (exitflag_hist.size() >= 2 &&
                                   exitflag_hist[exitflag_hist.size() - 2]);
         std::string status = collision ? "collision"
-                                       : (recent_safe ? "running" : "running");
+                                       : (recent_safe ? "running" : "limited");
  
         // While limited, accumulate safe SSMPFL decisions before resuming.
         // Occasional unsafe samples only push the score back, so the state does
@@ -447,7 +447,9 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
 
 
-
+        // status = "running";
+        // if (r >= 100) status = "limited";
+        // if (r >= 200) status = "running";
 
 
 
@@ -508,6 +510,8 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
         // std::cout << "r = " << r << std::endl;
         // std::cout << "r_idx = " << r_idx << std::endl;
+
+        
 
         // ── Real trajectory update ──────────────────────────────────────
         switch (status_code(status)) {
