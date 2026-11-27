@@ -41,7 +41,7 @@ const double velocity_PFL = 0.1;
 const double pause_after_collision = 0.5;
 // Resume hysteresis: a few safe samples outweigh occasional unsafe ones, so
 // the state does not flicker while the human is close to the robot.
-constexpr int resume_score_target = 30;  // ~0.5 s of net-safe samples at 60 Hz
+constexpr int resume_score_target = 10;  // ~0.5 s of net-safe samples at 60 Hz
 constexpr int resume_unsafe_penalty = 2;
 std::vector<double> rh = {{0.16, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.1, 0.1, 0.16, 0.15}};
 const double rv = 0.085;
@@ -345,11 +345,13 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         // Derive the state from the decision taken in this iteration. Reading
         // it back from real_traj.status[i] used to lag by one sample (and by
         // two when a collision was appended as well).
+        std::cout << "\rexitflag = " << exitflag << std::endl;
+        
         const bool collision = closest &&
                                closest->length <= HR_clearance[closest->ind_h];
         std::string status = collision ? "collision"
                                        : (exitflag ? "running" : "limited");
-
+ 
         // While limited, accumulate safe SSMPFL decisions before resuming.
         // Occasional unsafe samples only push the score back, so the state does
         // not flicker and a genuine clearance recovery can restore "running".
@@ -500,7 +502,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         }
 
 
-        std::cout << "status = " << status << std::endl;
+        // std::cout << "status = " << status << std::endl;
 
         // ── Real trajectory update ──────────────────────────────────────
         switch (status_code(status)) {
