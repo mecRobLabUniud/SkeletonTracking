@@ -547,8 +547,7 @@ size_t slow_down_trajctory(Trajectory& traj, RobotModel& robot,
         q_robot_temp.push_back(q_robot[i]);
     }
 
-    q_robot = q_robot_temp;
-    t_robot = t_robot_temp;
+    
 
     // std::cout << std::endl;
     // std::cout << "t_robot: ";
@@ -575,8 +574,7 @@ size_t slow_down_trajctory(Trajectory& traj, RobotModel& robot,
         t_robot_temp[i + 1] = t_accum;
     }
 
-    // The sparse timeline was re-timed above: publish it as the new t_robot so
-    // the next restart/resume inserts at the correct segment.
+    q_robot = q_robot_temp;
     t_robot = t_robot_temp;
 
 

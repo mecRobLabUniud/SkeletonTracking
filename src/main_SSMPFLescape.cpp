@@ -46,7 +46,7 @@ constexpr int resume_unsafe_penalty = 2;
 std::vector<double> rh = {{0.16, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.1, 0.1, 0.16, 0.15}};
 const double rv = 0.085;
 constexpr double WORKSPACE_RADIUS          = 0.9;  // meters, from robot base
-constexpr double ROBOT_ACTIVE_VEL_THRESH   = 0.05;  // rad/s (joint velocity norm)
+constexpr double ROBOT_ACTIVE_VEL_THRESH   = 0.01;  // rad/s (joint velocity norm)
 constexpr double IDLE_DEBOUNCE_SEC         = 0.2;
 bool limited = false;
 
@@ -430,18 +430,6 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
             next_time += std::chrono::milliseconds(period_ms);
             std::this_thread::sleep_until(next_time);
-
-
-            // ── C-ACT-WS / R-IDLE bookkeeping ────────────────────────────────────
-            const bool robot_active = real_traj.wp[r_idx].qd.norm() > ROBOT_ACTIVE_VEL_THRESH;
-            if (robot_active && humanInWorkspace(skeleton)) {
-                g_concurrent_ws_time += dt;
-            }
-            if (robot_active) {
-                flushIdleStreak();
-            } else {
-                g_idle_streak_duration += dt;
-            }
         };
 
 
@@ -474,11 +462,12 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             }
             limited = true;
         }
-        else if (status == "running" && last_status == "collision") {
+        else if (status == "running" && 
+                (last_status == "collision" || last_status == "limited")) {
             const Waypoint& current = real_traj.wp[i];
             const Eigen::VectorXd zero = Eigen::VectorXd::Zero(7);
             restart_trajectory(nominal_traj, robot,
-                                current.q, zero, zero,
+                                current.q, current.qd, current.qdd,
                                 current.timestamp, dt);
             r = static_cast<int>(matching_sample_index(nominal_traj,
                                                        current.q, zero, r_idx)) + 1;
@@ -493,32 +482,32 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                                 nominal_traj.wp[r_idx].q, real_traj.wp[i].qdd,
                                 ro_vec, vo_vec, delta_vec);
         }
-        else if (status == "running" && last_status == "limited") {
-            if (limited) {
-                std::cout << "restart_trajectory" << std::endl;
-                const Waypoint& current = real_traj.wp[i];
-
-                // Rebuild from the actual robot state and its timestamp. The
-                // current trajectory's waypoints/timestamps were already
-                // updated by slow_down_trajctory(), so reloading here would
-                // produce indices that no longer match the played samples.
-                restart_trajectory(nominal_traj, robot,
-                                   current.q, current.qd, current.qdd,
-                                   current.timestamp, dt);
-
-                r = static_cast<int>(matching_sample_index(nominal_traj,
-                                                           current.q, current.qd, r)) + 1;
-                r_idx = std::min<size_t>(static_cast<size_t>(std::max(r, 0)),
-                                         nominal_traj.wp.size() - 1);
-                limited = false;
-                resume_score = 0;
-
-                res = SSMPFLescape(robot, dt, stopping_time, real_traj.wp[i].q, real_traj.wp[i].qd,
-                                    nominal_traj.wp[r_idx].p, nominal_traj.wp[r_idx].pd,
-                                    nominal_traj.wp[r_idx].q, real_traj.wp[i].qdd,
-                                    ro_vec, vo_vec, delta_vec);
-            }
-        }
+        // else if (status == "running" && last_status == "limited") {
+        //     if (limited) {
+        //         std::cout << "restart_trajectory" << std::endl;
+        //         const Waypoint& current = real_traj.wp[i];
+// 
+        //         // Rebuild from the actual robot state and its timestamp. The
+        //         // current trajectory's waypoints/timestamps were already
+        //         // updated by slow_down_trajctory(), so reloading here would
+        //         // produce indices that no longer match the played samples.
+        //         restart_trajectory(nominal_traj, robot,
+        //                            current.q, current.qd, current.qdd,
+        //                            current.timestamp, dt);
+// 
+        //         r = static_cast<int>(matching_sample_index(nominal_traj,
+        //                                                    current.q, current.qd, r)) + 1;
+        //         r_idx = std::min<size_t>(static_cast<size_t>(std::max(r, 0)),
+        //                                  nominal_traj.wp.size() - 1);
+        //         limited = false;
+        //         resume_score = 0;
+// 
+        //         res = SSMPFLescape(robot, dt, stopping_time, real_traj.wp[i].q, real_traj.wp[i].qd,
+        //                             nominal_traj.wp[r_idx].p, nominal_traj.wp[r_idx].pd,
+        //                             nominal_traj.wp[r_idx].q, real_traj.wp[i].qdd,
+        //                             ro_vec, vo_vec, delta_vec);
+        //     }
+        // }
 
         // std::cout << "r = " << r << std::endl;
         // std::cout << "r_idx = " << r_idx << std::endl;
@@ -542,11 +531,16 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                 //     ++i; ++r;
                 // }
 
-                if (r < static_cast<int>(nominal_traj.wp.size())) {
-                    waypoint = nominal_traj.wp[r];
-                    play_sample(waypoint, *closest, status);
-                    ++i; ++r;
-                }
+                // if (r < static_cast<int>(nominal_traj.wp.size())) {
+                //     waypoint = nominal_traj.wp[r];
+                //     play_sample(waypoint, *closest, status);
+                //     ++i; ++r;
+                // }
+                // break;
+
+                waypoint = {res.q_next, res.qd_next, res.qdd_next, res.p_next, res.pd_next, g_t_log};
+                play_sample(waypoint, *closest, status);
+                ++i; ++r;
                 break;
             }
             case 2:  {
@@ -554,11 +548,21 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
                 // Hold the current pose instead of moving to an unrelated
                 // nominal sample while the human is inside the clearance.
-                const Waypoint& current = real_traj.wp[i];
-                waypoint = {current.q,
+                // const Waypoint& current = real_traj.wp[i];
+                // waypoint = {current.q,
+                //             Eigen::VectorXd::Zero(7),
+                //             Eigen::VectorXd::Zero(7),
+                //             current.p,
+                //             Eigen::Vector3d::Zero(),
+                //             g_t_log};
+                // play_sample(waypoint, *closest, status);
+                // ++i;
+                // break;
+
+                waypoint = {nominal_traj.wp[r_idx].q, 
                             Eigen::VectorXd::Zero(7),
                             Eigen::VectorXd::Zero(7),
-                            current.p,
+                            nominal_traj.wp[r_idx].p, 
                             Eigen::Vector3d::Zero(),
                             g_t_log};
                 play_sample(waypoint, *closest, status);
@@ -568,6 +572,17 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             default: std::cout << "[STATE] unknown (" << status << ")" << std::endl; break;
         }
         last_status = status;
+
+        // ── C-ACT-WS / R-IDLE bookkeeping ────────────────────────────────────
+        const bool robot_active = real_traj.wp[r_idx].qd.norm() > ROBOT_ACTIVE_VEL_THRESH;
+        if (robot_active && humanInWorkspace(skeleton)) {
+            g_concurrent_ws_time += dt;
+        }
+        if (robot_active) {
+            flushIdleStreak();
+        } else {
+            g_idle_streak_duration += dt;
+        }
     }
 
     std::cout << "\n── Task completed ──────────────────────────────────────────────\n";

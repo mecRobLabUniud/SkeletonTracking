@@ -37,7 +37,7 @@ main_SSMPFL.cpp - SSM+PFL simulation main: replays a nominal trajectory and veri
 const double rate_hz = 60.0;
 const double dt = 1.0 / rate_hz;
 const double stopping_time = 0.25;
-const double velocity_PFL = 0.2;
+const double velocity_PFL = 0.4;
 const double pause_after_collision = 0.5;
 // Resume hysteresis: a few safe samples outweigh occasional unsafe ones, so
 // the state does not flicker while the human is close to the robot.
@@ -326,16 +326,16 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             delta_vec.push_back(-(-(HR_clearance[j] + v_o.norm() * stopping_time) / stopping_time + velocity_PFL) * stopping_time);
         }
 
-        // ── C-ACT-WS / R-IDLE bookkeeping ────────────────────────────────────
-        const bool robot_active = nominal_traj.wp[r_idx].qd.norm() > ROBOT_ACTIVE_VEL_THRESH;
-        if (robot_active && humanInWorkspace(skeleton)) {
-            g_concurrent_ws_time += dt;
-        }
-        if (robot_active) {
-            flushIdleStreak();
-        } else {
-            g_idle_streak_duration += dt;
-        }
+        // // ── C-ACT-WS / R-IDLE bookkeeping ────────────────────────────────────
+        // const bool robot_active = nominal_traj.wp[r_idx].qd.norm() > ROBOT_ACTIVE_VEL_THRESH;
+        // if (robot_active && humanInWorkspace(skeleton)) {
+        //     g_concurrent_ws_time += dt;
+        // }
+        // if (robot_active) {
+        //     flushIdleStreak();
+        // } else {
+        //     g_idle_streak_duration += dt;
+        // }
 
         // ── Core SSM and PFL computation ─────────────────────────────────────────────
         std::optional<DistanceResult> closest = human_to_robot_distance(skeleton, robot, real_traj.wp[i].q);
@@ -554,6 +554,17 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             default: std::cout << "[STATE] unknown (" << status << ")" << std::endl; break;
         }
         last_status = status;
+
+        // ── C-ACT-WS / R-IDLE bookkeeping ────────────────────────────────────
+        const bool robot_active = real_traj.wp[r_idx].qd.norm() > ROBOT_ACTIVE_VEL_THRESH;
+        if (robot_active && humanInWorkspace(skeleton)) {
+            g_concurrent_ws_time += dt;
+        }
+        if (robot_active) {
+            flushIdleStreak();
+        } else {
+            g_idle_streak_duration += dt;
+        }
     }
 
     std::cout << "\n── Task completed ──────────────────────────────────────────────\n";
