@@ -526,10 +526,10 @@ size_t slow_down_trajctory(Trajectory& traj, RobotModel& robot,
     // std::cout << std::endl;
 
 
-    std::cout << "t_data (size " << t_data.size() << "):\n";
-    for (size_t i = 0; i < t_data.size(); ++i) {
-        std::cout << "  [" << i << "] " << t_data[i] << "\n";
-    }
+    // std::cout << "t_data (size " << t_data.size() << "):\n";
+    // for (size_t i = 0; i < t_data.size(); ++i) {
+    //     std::cout << "  [" << i << "] " << t_data[i] << "\n";
+    // }
 
     // Offset added to the recorded timestamps of the waypoints that are
     // still to be reached. It is computed from the time actually left in

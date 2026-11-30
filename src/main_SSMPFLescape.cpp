@@ -279,13 +279,38 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         };
         size_t best = std::min(hint, traj.wp.size() - 1);
         double best_cost = cost(best);
-        for (size_t j = 0; j < traj.wp.size(); ++j) {
+        double best_cost_prev = cost(best);
+        // for (size_t j = 0; j < traj.wp.size(); ++j) {
+        //     const double c = cost(j);
+        //     if (c < best_cost) {
+        //         best_cost = c;
+        //         best = j;
+        //     }
+        // }
+
+        std::cout << "------------------" << std::endl;
+        for (size_t j = traj.wp.size() - 1; j > 0; --j) {
             const double c = cost(j);
+
+            std::cout << "jc = " << j << std::endl;
+            
             if (c < best_cost) {
                 best_cost = c;
                 best = j;
+                std::cout << "jbest = " << j << std::endl;
             }
+            
+
+            if (best_cost > best_cost_prev) {
+                std::cout << "jc = " << j << std::endl;
+            }
+
+            best_cost_prev = c;
         }
+        std::cout << "------------------" << std::endl;
+
+        std::cout << "best = " << best << std::endl;
+
         return best;
     };
 
@@ -423,7 +448,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             // status of this exact sample. Sending the same status used for the
             // robot pose keeps the web interface in sync with the motion.
             payload.clear();
-            payload.push_back(std::vector<double>(real_traj.wp[i + 1].p.data(), real_traj.wp[i + 1].p.data() + real_traj.wp[i + 1].p.size()));
+            payload.push_back(std::vector<double>(nominal_traj.wp[r_idx].p.data(), nominal_traj.wp[r_idx].p.data() + nominal_traj.wp[r_idx].p.size()));
             payload.push_back(std::vector<double>(waypoint.p.data(), waypoint.p.data() + waypoint.p.size()));
             payload.push_back(sample_status == "collision");
             payload.push_back(sample_status);
@@ -450,9 +475,12 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             g_stop_count.fetch_add(1);  // R-STOPS: a genuine safety stop is triggered
             if (!limited) {
                 std::cout << "slow_down_trajectory" << std::endl;
-                const Eigen::VectorXd q_stop = nominal_traj.wp[r_idx].q;
-                const Eigen::VectorXd qd_stop = nominal_traj.wp[r_idx].qd;
-                const Eigen::VectorXd qdd_stop = nominal_traj.wp[r_idx].qdd;
+                const Eigen::VectorXd q_stop = real_traj.wp[r_idx].q;
+                const Eigen::VectorXd qd_stop = real_traj.wp[r_idx].qd;
+                const Eigen::VectorXd qdd_stop = real_traj.wp[r_idx].qdd;
+
+                std::cout << "size = " << nominal_traj.wp.size() << " - " << "r_idx = " << r_idx << std::endl;
+
                 slowdown_end = slow_down_trajctory(nominal_traj, robot,
                                                     q_stop, qd_stop, qdd_stop,
                                                     r_idx*dt, stopping_time,
@@ -464,6 +492,9 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         else if (status == "running" && last_status == "collision") {
             const Eigen::VectorXd q_cur = real_traj.wp[i].q;
             const Eigen::VectorXd zero = Eigen::VectorXd::Zero(7);
+
+            std::cout << "size = " << nominal_traj.wp.size() << " - " << "r_idx = " << r_idx << std::endl;
+
             restart_trajectory(nominal_traj, robot,
                                 q_cur, zero, zero,
                                 nominal_traj.wp[r_idx].timestamp, dt);
@@ -476,6 +507,8 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             if (limited) {
                 std::cout << "restart_trajectory" << std::endl;
                 const Waypoint& current = real_traj.wp[i];
+
+                std::cout << "size = " << nominal_traj.wp.size() << " - " << "r_idx = " << r_idx << std::endl;
 
                 restart_trajectory(nominal_traj, robot,
                                    current.q, current.qd, current.qdd,
@@ -492,8 +525,8 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
         
         
-        std::cout << "r = " << r << std::endl;
-        std::cout << "size = " << nominal_traj.wp.size() << std::endl;
+        // std::cout << "r = " << r << std::endl;
+        // std::cout << "size = " << nominal_traj.wp.size() << std::endl;
         // std::cout << "r_idx = " << r_idx << std::endl;
         // std::cout << "real_traj = " << real_traj.wp[i].q.transpose() << std::endl;
         // std::cout << "nominal_traj = " << nominal_traj.wp[r_idx].q.transpose() << std::endl;
@@ -502,7 +535,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         auto gap = (real_traj.wp[i].q - nominal_traj.wp[r_idx].q).norm();
         
 
-        std::cout << "gap = " << gap << std::endl;
+        // std::cout << "gap = " << gap << " - " << "r = " << r << " - " << "r_idx = " << r_idx << std::endl;
 
         // ── Real trajectory update ──────────────────────────────────────
         switch (status_code(status)) {
