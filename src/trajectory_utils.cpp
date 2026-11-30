@@ -707,10 +707,10 @@ void restart_trajectory(Trajectory& traj, RobotModel& robot,
     // }
 
 
-    std::cout << "t_data (size " << t_data.size() << "):\n";
-    for (size_t i = 0; i < t_data.size(); ++i) {
-        std::cout << "  [" << i << "] " << t_data[i] << "\n";
-    }
+    // std::cout << "t_data (size " << t_data.size() << "):\n";
+    // for (size_t i = 0; i < t_data.size(); ++i) {
+    //     std::cout << "  [" << i << "] " << t_data[i] << "\n";
+    // }
 
 
     double t_gap = 0.0;
@@ -741,10 +741,10 @@ void restart_trajectory(Trajectory& traj, RobotModel& robot,
     //     std::cout << "  [" << i << "] " << q_robot[i].transpose() << "\n";
     // }
 // 
-    std::cout << "t_data (size " << t_data.size() << "):\n";
-    for (size_t i = 0; i < t_data.size(); ++i) {
-        std::cout << "  [" << i << "] " << t_data[i] << "\n";
-    }
+    // std::cout << "t_data (size " << t_data.size() << "):\n";
+    // for (size_t i = 0; i < t_data.size(); ++i) {
+    //     std::cout << "  [" << i << "] " << t_data[i] << "\n";
+    // }
 
 
 

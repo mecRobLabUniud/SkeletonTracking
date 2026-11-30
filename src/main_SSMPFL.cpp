@@ -505,13 +505,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                 limited = false;
                 resume_score = 0;
             }
-        }
-
-
-        // std::cout << "r = " << r << std::endl;
-        // std::cout << "r_idx = " << r_idx << std::endl;
-
-        
+        }        
 
         // ── Real trajectory update ──────────────────────────────────────
         switch (status_code(status)) {
