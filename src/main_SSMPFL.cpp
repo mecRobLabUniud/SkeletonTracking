@@ -435,30 +435,18 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             }
             limited = true;
         }
-        else if (status == "running" && last_status == "collision") {
-            const Eigen::VectorXd q_cur = real_traj.wp[i].q;
-            const Eigen::VectorXd zero = Eigen::VectorXd::Zero(7);
+        else if (status == "running" && (last_status == "collision" || last_status == "limited")) {
+            std::cout << "restart_trajectory" << std::endl;
+            const Waypoint& current = real_traj.wp[i];
 
             restart_trajectory(nominal_traj, robot,
-                                q_cur, zero, zero,
-                                nominal_traj.wp[r_idx].timestamp, dt);
+                                current.q, current.qd, current.qdd,
+                                current.timestamp, dt);
 
-            limited = false;  // nominal-speed motion has been rebuilt
+            limited = false;
+            if (limited) resume_score = 0;
         }
-        else if (status == "running" && last_status == "limited") {
-            if (limited) {
-                std::cout << "restart_trajectory" << std::endl;
-                const Waypoint& current = real_traj.wp[i];
-
-                restart_trajectory(nominal_traj, robot,
-                                   current.q, current.qd, current.qdd,
-                                   current.timestamp, dt);
-
-                limited = false;
-                resume_score = 0;
-            }
-        }       
-        
+       
         
         auto gap = (real_traj.wp[i].q - nominal_traj.wp[r_idx].q).norm();
         
@@ -481,16 +469,14 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             case 1:  {
                 if (status != last_status) std::cout << "[STATE] limited" << std::endl; 
 
-                if (r < static_cast<int>(nominal_traj.wp.size())) {
-                    waypoint = nominal_traj.wp[r];
-                    play_sample(waypoint, *closest, status);
-                    ++i; ++r;
-                }
+                waypoint = nominal_traj.wp[r];
+                play_sample(waypoint, *closest, status);
+                ++i; ++r;
                 break;
             }
             case 2:  {
                 if (status != last_status) std::cout << "[STATE] collision" << std::endl; 
-                
+
                 waypoint = {nominal_traj.wp[r_idx].q, 
                             Eigen::VectorXd::Zero(7),
                             Eigen::VectorXd::Zero(7),
