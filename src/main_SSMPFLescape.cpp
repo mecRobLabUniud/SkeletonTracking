@@ -432,23 +432,22 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                 const Eigen::VectorXd q_stop = nominal_traj.wp[r_idx].q;
                 const Eigen::VectorXd qd_stop = nominal_traj.wp[r_idx].qd;
                 const Eigen::VectorXd qdd_stop = nominal_traj.wp[r_idx].qdd;
+
                 slowdown_end = slow_down_trajctory(nominal_traj, robot,
                                                     q_stop, qd_stop, qdd_stop,
                                                     r_idx*dt, stopping_time,
                                                     dt, velocity_PFL);
-                r = static_cast<int>(matching_sample_index(nominal_traj, q_stop, qd_stop, r_idx));
             }
             limited = true;
         }
         else if (status == "running" && last_status == "collision") {
             const Eigen::VectorXd q_cur = real_traj.wp[i].q;
             const Eigen::VectorXd zero = Eigen::VectorXd::Zero(7);
+
             restart_trajectory(nominal_traj, robot,
                                 q_cur, zero, zero,
                                 nominal_traj.wp[r_idx].timestamp, dt);
-            r = static_cast<int>(matching_sample_index(nominal_traj, q_cur, zero, r_idx)) + 1;
-            r_idx = std::min<size_t>(static_cast<size_t>(std::max(r, 0)),
-                                     nominal_traj.wp.size() - 1);
+
             limited = false;  // nominal-speed motion has been rebuilt
         }
         else if (status == "running" && last_status == "limited") {
@@ -460,10 +459,6 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                                    current.q, current.qd, current.qdd,
                                    current.timestamp, dt);
 
-                r = static_cast<int>(matching_sample_index(nominal_traj,
-                                                           current.q, current.qd, r)) + 1;
-                r_idx = std::min<size_t>(static_cast<size_t>(std::max(r, 0)),
-                                         nominal_traj.wp.size() - 1);
                 limited = false;
                 resume_score = 0;
             }
@@ -483,7 +478,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             case 0:  {
                 if (status != last_status) std::cout << "[STATE] running" << std::endl; 
 
-                waypoint = nominal_traj.wp[r_idx];
+                waypoint = {res.q_next, res.qd_next, res.qdd_next, res.p_next, res.pd_next, g_t_log};
                 play_sample(waypoint, *closest, status);
                 ++i; ++r;
                 break;
@@ -492,7 +487,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                 if (status != last_status) std::cout << "[STATE] limited" << std::endl; 
 
                 if (r < static_cast<int>(nominal_traj.wp.size())) {
-                    waypoint = nominal_traj.wp[r];
+                    waypoint = {res.q_next, res.qd_next, res.qdd_next, res.p_next, res.pd_next, g_t_log};
                     play_sample(waypoint, *closest, status);
                     ++i; ++r;
                 }
@@ -500,10 +495,11 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             }
             case 2:  {
                 if (status != last_status) std::cout << "[STATE] collision" << std::endl; 
-                waypoint = {nominal_traj.wp[r_idx].q, 
+                
+                waypoint = {real_traj.wp[i].q, 
                             Eigen::VectorXd::Zero(7),
                             Eigen::VectorXd::Zero(7),
-                            nominal_traj.wp[r_idx].p, 
+                            real_traj.wp[i].p, 
                             Eigen::Vector3d::Zero(),
                             g_t_log};
                 play_sample(waypoint, *closest, status);
