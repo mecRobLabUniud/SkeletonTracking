@@ -36,7 +36,7 @@ main_SSMPFLescape.cpp - SSM+PFL with escape main: solves the QP at each step to 
 // ── Parameters ──────────────────────────────────────────────────────────────
 const double rate_hz = 60.0;
 const double dt = 1.0 / rate_hz;
-const double stopping_time = 0.25;
+const double stopping_time = 0.1;
 const double velocity_PFL = 0.4;
 const double pause_after_collision = 0.5;
 // Resume hysteresis: a few safe samples outweigh occasional unsafe ones, so
@@ -46,7 +46,7 @@ constexpr int resume_unsafe_penalty = 2;
 std::vector<double> rh = {{0.16, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.1, 0.1, 0.16, 0.15}};
 const double rv = 0.085;
 constexpr double WORKSPACE_RADIUS          = 0.9;  // meters, from robot base
-constexpr double ROBOT_ACTIVE_VEL_THRESH   = 0.05;  // rad/s (joint velocity norm)
+constexpr double ROBOT_ACTIVE_VEL_THRESH   = 0.01;  // rad/s (joint velocity norm)
 constexpr double IDLE_DEBOUNCE_SEC         = 0.2;
 constexpr double GAP_THRESH = 0.03;
 bool limited = false;
@@ -69,10 +69,11 @@ static void writeMetricsFile(const std::string& pathname) {
     double t_time    = g_t_log;
     double idle_time = g_idle_time;
     double conc_time = g_concurrent_ws_time;
+    double ws_time   = g_ws_time;
     int    stops     = g_stop_count.load();
 
     double r_idle_pct   = (t_time > 0.0) ? (idle_time / t_time) * 100.0 : 0.0;
-    double c_act_ws_pct = (t_time > 0.0) ? (conc_time / t_time) * 100.0 : 0.0;
+    double c_act_ws_pct = (t_time > 0.0) ? (conc_time / ws_time) * 100.0 : 0.0;
 
     std::ofstream out(pathname + "metrics.txt");
     out << "T-TIME (s)      : " << t_time      << "\n";
@@ -343,7 +344,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         const bool recent_safe = res.exitflag ||
                                  (exitflag_hist.size() >= 2 &&
                                   exitflag_hist[exitflag_hist.size() - 2]);
-        std::string status = collision ? "limited"
+        std::string status = collision ? "collision"
                                        : (recent_safe ? "running" : "limited");
 
         if (limited && !collision) {
@@ -429,20 +430,11 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             g_stop_count.fetch_add(1); 
             if (!limited) {
                 std::cout << "slow_down_trajectory" << std::endl;
-                // const Eigen::VectorXd q_stop = nominal_traj.wp[r_idx].q;
-                // const Eigen::VectorXd qd_stop = nominal_traj.wp[r_idx].qd;
-                // const Eigen::VectorXd qdd_stop = nominal_traj.wp[r_idx].qdd;
-// 
-                // slowdown_end = slow_down_trajctory(nominal_traj, robot,
-                //                                     q_stop, qd_stop, qdd_stop,
-                //                                     r_idx*dt, stopping_time,
-                //                                     dt, velocity_PFL);
-
                 const Waypoint& current = real_traj.wp[i];
 
                 slowdown_end = slow_down_trajctory(nominal_traj, robot,
                                                     current.q, current.qd, current.qdd,
-                                                    current.timestamp, stopping_time,
+                                                    r_idx*dt, stopping_time,
                                                     dt, velocity_PFL);
             }
             limited = true;
@@ -453,7 +445,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
             restart_trajectory(nominal_traj, robot,
                                 current.q, current.qd, current.qdd,
-                                current.timestamp, dt);
+                                r_idx*dt, dt);
 
             limited = false;
             if (limited) resume_score = 0;
@@ -476,11 +468,6 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                 play_sample(waypoint, *closest, status);
                 ++i; ++r;
 
-
-                // waypoint = nominal_traj.wp[r];
-                // play_sample(waypoint, *closest, status);
-                // ++i; ++r;
-
                 break;
             }
             case 1:  {
@@ -489,11 +476,6 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                 waypoint = {res.q_next, res.qd_next, res.qdd_next, res.p_next, res.pd_next, g_t_log};
                 play_sample(waypoint, *closest, status);
                 ++i; ++r;
-
-
-                // waypoint = nominal_traj.wp[r];
-                // play_sample(waypoint, *closest, status);
-                // ++i; ++r;
 
                 break;
             }
@@ -628,9 +610,12 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         last_status = status;*/
 
         // ── C-ACT-WS / R-IDLE bookkeeping ────────────────────────────────────
-        const bool robot_active = real_traj.wp[r_idx].qd.norm() > ROBOT_ACTIVE_VEL_THRESH;
-        if (robot_active && humanInWorkspace(skeleton)) {
-            g_concurrent_ws_time += dt;
+        const bool robot_active = real_traj.wp[i].qd.norm() > ROBOT_ACTIVE_VEL_THRESH;
+        if (humanInWorkspace(skeleton)) {
+            g_ws_time += dt;
+            if (robot_active) {
+                g_concurrent_ws_time += dt;
+            }
         }
         if (robot_active) {
             flushIdleStreak();

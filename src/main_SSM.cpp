@@ -35,7 +35,7 @@ main_SSM.cpp - SSM simulation main: replays a nominal trajectory and stops while
 const double rate_hz = 60.0;
 const double dt = 1.0 / rate_hz;
 constexpr double WORKSPACE_RADIUS          = 0.9;  // meters, from robot base
-constexpr double ROBOT_ACTIVE_VEL_THRESH   = 0.05;  // rad/s (joint velocity norm)
+constexpr double ROBOT_ACTIVE_VEL_THRESH   = 0.01;  // rad/s (joint velocity norm)
 constexpr double IDLE_DEBOUNCE_SEC         = 0.2;
 
 
@@ -57,10 +57,11 @@ static void writeMetricsFile(const std::string& pathname) {
     double t_time    = g_t_log;
     double idle_time = g_idle_time;
     double conc_time = g_concurrent_ws_time;
+    double ws_time   = g_ws_time;
     int    stops     = g_stop_count.load();
 
     double r_idle_pct   = (t_time > 0.0) ? (idle_time / t_time) * 100.0 : 0.0;
-    double c_act_ws_pct = (t_time > 0.0) ? (conc_time / t_time) * 100.0 : 0.0;
+    double c_act_ws_pct = (t_time > 0.0) ? (conc_time / ws_time) * 100.0 : 0.0;
 
     std::ofstream out(pathname + "metrics.txt");
     out << "T-TIME (s)      : " << t_time      << "\n";
@@ -143,7 +144,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
     // ── SSM simulation ───────────────────────────────────────────────────────
     Trajectory real_traj;
-    real_traj.status = "pass";
+    real_traj.status = "running";
     real_traj.wp.push_back({nominal_traj.wp[0].q,
                             nominal_traj.wp[0].qd,
                             Eigen::VectorXd::Zero(7),
@@ -152,7 +153,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                             nominal_traj.wp[0].timestamp});
     Waypoint waypoint;
 
-    nominal_traj.status = "pass";
+    nominal_traj.status = "running";
     bool collision_prev = false;
     int r = 1;
 
@@ -210,7 +211,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
     // for (int i = 0; i <= n_steps-1; ++i) {
     // Map the string status to a code usable in a switch statusment.
     const auto status_code = [](const std::string& s) -> int {
-        if (s == "pass")  return 0;
+        if (s == "running")  return 0;
         if (s == "stopping") return 1;
         if (s == "steady")   return 2;
         return -1;
@@ -235,17 +236,6 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         const Eigen::VectorXd& qd_ref  = nominal_traj.wp[r_idx].qd;
         const Eigen::VectorXd& qdd_ref = nominal_traj.wp[r_idx].qdd;
 
-        // ── C-ACT-WS / R-IDLE bookkeeping ────────────────────────────────────
-        const bool robot_active = qd_ref.norm() > ROBOT_ACTIVE_VEL_THRESH;
-        if (robot_active && humanInWorkspace(skeleton)) {
-            g_concurrent_ws_time += dt;
-        }
-        if (robot_active) {
-            flushIdleStreak();
-        } else {
-            g_idle_streak_duration += dt;
-        }
-
         // ── Core SSM computation ─────────────────────────────────────────────
         std::array<double, 4> radii{};
         std::optional<DistanceResult> closest = human_to_robot_distance(skeleton, robot, q_ref);
@@ -253,7 +243,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         const double stop_duration = optimizer.solve(q_ref, qd_ref, qdd_ref);
 
         nominal_traj.status = SSM(stop_duration, q_ref, qd_ref, qdd_ref, skeleton,
-                           robot, radii, *closest) ? "collision" : "pass";
+                           robot, radii, *closest) ? "collision" : "running";
 
         // ── Plays one waypoint at time ───────────────────────────────────────
         const auto play_sample = [&](Waypoint waypoint, const DistanceResult& dist) {
@@ -317,8 +307,8 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         };
 
         size_t stop_end = 0;
-        // Robot status: "pass", "stopping" or "steady" ("steady" is reserved).
-        std::string status = "pass";
+        // Robot status: "running", "stopping" or "steady" ("steady" is reserved).
+        std::string status = "running";
         if (nominal_traj.status == "collision" && !collision_prev) {
             std::cout << "++++++++++++++ COLLISION ++++++++++++++++" << std::endl;
             g_stop_count.fetch_add(1);  // R-STOPS: a genuine safety stop is triggered
@@ -363,6 +353,20 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             default: std::cout << "[STATE] unknown (" << status << ")" << std::endl; break;
         }
         last_status = status;
+
+        // ── C-ACT-WS / R-IDLE bookkeeping ────────────────────────────────────
+        const bool robot_active = real_traj.wp[i].qd.norm() > ROBOT_ACTIVE_VEL_THRESH;
+        if (humanInWorkspace(skeleton)) {
+            g_ws_time += dt;
+            if (robot_active) {
+                g_concurrent_ws_time += dt;
+            }
+        }
+        if (robot_active) {
+            flushIdleStreak();
+        } else {
+            g_idle_streak_duration += dt;
+        }
     }
 
     std::cout << "\n── Task completed ──────────────────────────────────────────────\n";
