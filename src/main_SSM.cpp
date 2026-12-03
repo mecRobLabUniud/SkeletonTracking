@@ -242,7 +242,6 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                            robot, radii, *closest) ;
 
         const bool collision = !exitflag;
-        std::string status = collision ? "collision" : "running";
 
         // ── Plays one waypoint at time ───────────────────────────────────────
         const auto play_sample = [&](const Waypoint& waypoint,
@@ -310,15 +309,16 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
         size_t stop_end = 0;
         // Robot status: "running", "stopping" or "steady" ("steady" is reserved).
-        if (status == "collision" && !collision_prev) {
+        std::string status = "running";
+        if (collision && !collision_prev) {
             g_stop_count.fetch_add(1);  // R-STOPS: a genuine safety stop is triggered
             stop_end = stop_trajectory(nominal_traj, robot, nominal_traj.wp[r_idx].q, nominal_traj.wp[r_idx].qd, nominal_traj.wp[r_idx].qdd, r_idx*dt, stop_duration, dt);
             status = "stopping";
         }
-        else if (status == "collision" && collision_prev) {
+        else if (collision && collision_prev) {
             status = "steady";
         }
-        collision_prev = (status == "collision");
+        collision_prev = collision;
 
         // ── Real trajectory update ──────────────────────────────────────
         switch (status_code(status)) {
