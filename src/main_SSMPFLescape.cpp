@@ -334,6 +334,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
         bool exitflag = SSMPFLescape(robot, dt, stopping_time, waypoint, real_traj.wp[i],
                                 nominal_traj.wp[r_idx], ro_vec, vo_vec, delta_vec);
+        waypoint.timestamp = g_t_log;
 
         exitflag_hist.push_back(exitflag);
 
@@ -453,9 +454,9 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         
         auto gap = (real_traj.wp[i].q - nominal_traj.wp[r_idx].q).norm();
         
-        std::cout << "r = " << r << " - " << "gap = " << gap 
-        << " - " << "limited = " << limited 
-        << " - " << "status = " << status << std::endl;
+        // std::cout << "r = " << r << " - " << "gap = " << gap 
+        // << " - " << "limited = " << limited 
+        // << " - " << "status = " << status << std::endl;
         
 
         // ── State machine ───────────────────────────────────────────────
@@ -463,6 +464,8 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             case 0:  {
                 if (status != last_status) std::cout << "[STATE] running" << std::endl; 
 
+                
+                std::cout << "qd = " << waypoint.qd.transpose() << std::endl;
                 // waypoint = {res.q_next, res.qd_next, res.qdd_next, res.p_next, res.pd_next, g_t_log};
                 play_sample(waypoint, *closest, status);
                 ++i; ++r;
@@ -473,6 +476,8 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                 if (status != last_status) std::cout << "[STATE] limited" << std::endl; 
 
                 waypoint = nominal_traj.wp[r];
+
+                std::cout << "qd = " << waypoint.qd.transpose() << std::endl;
                 play_sample(waypoint, *closest, status);
                 ++i; ++r;
 

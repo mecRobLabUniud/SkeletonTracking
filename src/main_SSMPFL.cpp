@@ -449,10 +449,9 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
         auto gap = (real_traj.wp[i].q - nominal_traj.wp[r_idx].q).norm();
         
-        std::cout << "r = " << r << " - " << "gap = " << gap 
-        << " - " << "resume_score = " << resume_score 
-        << " - " << "limited = " << limited 
-        << " - " << "status = " << status << std::endl;
+        // std::cout << "r = " << r << " - " << "gap = " << gap 
+        // << " - " << "limited = " << limited 
+        // << " - " << "status = " << status << std::endl;
 
 
         // ── State machine ───────────────────────────────────────────────
@@ -461,6 +460,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                 if (status != last_status) std::cout << "[STATE] running" << std::endl; 
 
                 waypoint = nominal_traj.wp[r_idx];
+                std::cout << "qd = " << waypoint.qd.transpose() << std::endl;
                 play_sample(waypoint, *closest, status);
                 ++i; ++r;
                 break;
@@ -469,6 +469,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                 if (status != last_status) std::cout << "[STATE] limited" << std::endl; 
 
                 waypoint = nominal_traj.wp[r];
+                std::cout << "qd = " << waypoint.qd.transpose() << std::endl;
                 play_sample(waypoint, *closest, status);
                 ++i; ++r;
                 break;

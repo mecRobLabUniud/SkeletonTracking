@@ -22,7 +22,7 @@ static const KinematicsLimits k_limits;
 bool SSMPFLescape(const RobotModel& robot,
                         double dt,
                         double stopping_time,
-                        const Waypoint& wp,
+                        Waypoint& wp,
                         const Waypoint& wp_current,
                         const Waypoint& wp_ref,
                         const std::vector<Eigen::Vector3d>& ro_vec,
@@ -146,7 +146,7 @@ bool SSMPFLescape(const RobotModel& robot,
     qpOASES::Options opt;
     opt.setToMPC();
     opt.setToReliable();
-    opt.terminationTolerance = 1e-10;
+    opt.terminationTolerance = 1e-6;
     opt.numRefinementSteps   = 2;
     opt.enableRegularisation = qpOASES::BT_TRUE;
     opt.numRegularisationSteps = 1;
@@ -168,19 +168,14 @@ bool SSMPFLescape(const RobotModel& robot,
 
     // ── Build the result ────────────────────────────────────────────────────
     bool exitflag = (status == qpOASES::SUCCESSFUL_RETURN);
-    if (exitflag) {
-        wp.q = q_t + dt * qdot_t + dt2 / 2.0 * qddot;
-        wp.qd = qdot_t + dt * qddot;
-        wp.qdd = qddot;
-        wp.p = robot.GetJointPose("panda_link8", out.q_next).translation();
-        wp.pd = robot.ComputeJacobian("panda_link8", out.q_next).topRows(3) * out.qd_next;
-    } else {
-        wp.q = Eigen::VectorXd::Zero(n);
-        wp.qd = Eigen::VectorXd::Zero(n);
-        wp.qdd = Eigen::VectorXd::Zero(n);
-        wp.p = x_t;
-        wp.pd = Eigen::Vector3d::Zero();
-    }
+
+    const Eigen::VectorXd q_next  = q_t + dt * qdot_t + dt2 / 2.0 * qddot;
+    const Eigen::VectorXd qd_next = qdot_t + dt * qddot;
+    wp.q = q_next;
+    wp.qd = qd_next;
+    wp.qdd = qddot;
+    wp.p = robot.GetJointPose("panda_link8", q_next).translation();
+    wp.pd = robot.ComputeJacobian("panda_link8", q_next).topRows(3) * qd_next;
     
     return exitflag;
 }
