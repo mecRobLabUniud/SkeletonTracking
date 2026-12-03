@@ -1,14 +1,18 @@
+# Runs the pre-built mecroblabuniud/r3d-project:latest image.
+# No `build:` section on purpose: the image already contains the compiled
+# workspace (/home/lab/SkeletonTracking/build, /home/lab/multipanda_ws/install).
+#
+#   cd docker
+#   xhost +local:root          # allow the container (root) to use the X server
+#   docker compose up -d
+#   docker compose exec app bash
+#
+# If you ever want to rebuild from source instead, use the commented block at
+# the bottom of this file.
 services:
   app:
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile
-      args:
-        # Panda system 4.1.2 speaks libfranka server version 4 (0.8.0).
-        # Use /opt/libfranka/lib/cmake/Franka for a robot >= 4.2.1 (0.9.2).
-        LIBFRANKA_CMAKE_DIR: /opt/libfranka-0.8.0/lib/cmake/Franka
-    image: mecroblabuniud/r3d-project:nvidia
-    container_name: R3D_project_nvidia
+    image: mecroblabuniud/r3d-project:latest
+    container_name: R3D_project_latest
     stdin_open: true
     tty: true
     init: true
@@ -17,29 +21,43 @@ services:
     network_mode: host
     # user: lab
     privileged: true
+    restart: "no"
     # ── NVIDIA GPU acceleration ────────────────────────────────────────────
-    # Requires nvidia-container-toolkit installed on the host:
+    # Disabled: this host does not have nvidia-container-toolkit installed
+    # (`docker info` lists only runc), so `runtime: nvidia` fails with
+    # "unknown or invalid runtime name: nvidia".
+    # To enable the GPU:
     #   sudo apt-get install nvidia-container-toolkit
     #   sudo systemctl restart docker
-    runtime: nvidia
+    # then uncomment `gpus: all` below (and remove this comment block).
+    # gpus: all
     environment:
       - PYTHONUNBUFFERED=1
-      - DISPLAY=${DISPLAY}
-      - XAUTHORITY=/root/.Xauthority
-      - NVIDIA_VISIBLE_DEVICES=all
-      - NVIDIA_DRIVER_CAPABILITIES=all
-      - __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
+      - DISPLAY=${DISPLAY:-:0}
+      # No ~/.Xauthority on this host; access is granted with `xhost +local:root`
+      # instead of an X cookie.
+      - QT_X11_NO_MITSHM=1
+      # - NVIDIA_VISIBLE_DEVICES=all
+      # - NVIDIA_DRIVER_CAPABILITIES=all
       - LD_LIBRARY_PATH=/usr/local/lib:/opt/mujoco/lib:/opt/libfranka/lib:/usr/lib/x86_64-linux-gnu
     # increased shared memory for MediaPipe / shared-memory image buffers
     shm_size: 8gb
-    devices:
-      - /dev:/dev
-      - /dev/nvidia0
-      - /dev/nvidiactl
-      - /dev/nvidia-uvm
-      - /dev/nvidia-modeset
     volumes:
-      - /tmp/.X11-unix:/tmp/.X11-unix
-      - ${XAUTHORITY:-${HOME}/.Xauthority}:/root/.Xauthority:rw
-      - /usr/share/glvnd/egl_vendor.d/10_nvidia.json:/usr/share/glvnd/egl_vendor.d/10_nvidia.json:ro
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - /dev:/dev
+      - /run/udev:/run/udev:ro
     working_dir: /home/lab/SkeletonTracking
+    command: ["/bin/bash"]
+
+# ── Rebuild from source (optional) ─────────────────────────────────────────
+# Replace the `image:` line above with the block below and run
+# `docker compose up -d --build`.
+#
+#    build:
+#      context: ..
+#      dockerfile: docker/Dockerfile
+#      args:
+#        # Panda system 4.1.2 speaks libfranka server version 4 (0.8.0).
+#        # Use /opt/libfranka/lib/cmake/Franka for a robot >= 4.2.1 (0.9.2).
+#        LIBFRANKA_CMAKE_DIR: /opt/libfranka-0.8.0/lib/cmake/Franka
+#    image: mecroblabuniud/r3d-project:latest
