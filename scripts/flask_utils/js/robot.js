@@ -243,7 +243,7 @@ function update_plot() {
     }); 
 
     // socket.on('update_plot', function (point) {
-    //     if (point.collision) {
+    //     if (point.status === "collision") {
     //         const col = new THREE.Color(0xff0000);
     //         robotGroup.traverse(o=>{
     //             if (o.isMesh && o.material){

@@ -82,12 +82,11 @@ def send_data():
             traj_data = dtrs[n_devices+3].receive_data()
             p_real = traj_data[0]
             p_r = traj_data[1]
-            collision = bool(traj_data[2])
-            status = str(traj_data[3]) if len(traj_data) > 3 else "running"
+            status = str(traj_data[2])
 
             msg = {"x": x, "y": y, "z": z, "x_robot": x_robot, "y_robot": y_robot, "z_robot": z_robot,
              "q_robot": q_robot, "radius": radius, "p_real": p_real, "p_r": p_r,
-             "collision": collision, "status": status}
+            "status": status}
         else:
             msg = {"x": x, "y": y, "z": z}
 
