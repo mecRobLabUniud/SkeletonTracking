@@ -238,13 +238,18 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
         const double stop_duration = optimizer.solve(nominal_traj.wp[r_idx].q, nominal_traj.wp[r_idx].qd, nominal_traj.wp[r_idx].qdd);
 
-        const std::string ssm_status = SSM(stop_duration, nominal_traj.wp[r_idx], skeleton,
-                           robot, radii, *closest) ? "collision" : "running";
-        nominal_traj.status.push_back(ssm_status);
+        bool exitflag = SSM(stop_duration, nominal_traj.wp[r_idx], skeleton,
+                           robot, radii, *closest) ;
+
+        const bool collision = !exitflag;
+        std::string status = collision ? "collision" : "running";
 
         // ── Plays one waypoint at time ───────────────────────────────────────
-        const auto play_sample = [&](Waypoint waypoint, const DistanceResult& dist) {
+        const auto play_sample = [&](const Waypoint& waypoint,
+                                     const DistanceResult& dist,
+                                     const std::string& sample_status) {
             real_traj.wp.push_back(waypoint);
+            real_traj.status.push_back(sample_status);
 
             LogSample s;
             s.t = g_t_log;
@@ -296,7 +301,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             payload.clear();
             payload.push_back(std::vector<double>(real_traj.wp[i + 1].p.data(), real_traj.wp[i + 1].p.data() + real_traj.wp[i + 1].p.size()));
             payload.push_back(std::vector<double>(waypoint.p.data(), waypoint.p.data() + waypoint.p.size()));
-            payload.push_back(ssm_status);
+            payload.push_back(sample_status);
             transmitters[2]->send_data(payload);
 
             next_time += std::chrono::milliseconds(period_ms);
@@ -305,17 +310,15 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
         size_t stop_end = 0;
         // Robot status: "running", "stopping" or "steady" ("steady" is reserved).
-        std::string status = "running";
-        if (ssm_status == "collision" && !collision_prev) {
-            std::cout << "++++++++++++++ COLLISION ++++++++++++++++" << std::endl;
+        if (status == "collision" && !collision_prev) {
             g_stop_count.fetch_add(1);  // R-STOPS: a genuine safety stop is triggered
             stop_end = stop_trajectory(nominal_traj, robot, nominal_traj.wp[r_idx].q, nominal_traj.wp[r_idx].qd, nominal_traj.wp[r_idx].qdd, r_idx*dt, stop_duration, dt);
             status = "stopping";
         }
-        else if (ssm_status == "collision" && collision_prev) {
+        else if (status == "collision" && collision_prev) {
             status = "steady";
         }
-        collision_prev = (ssm_status == "collision");
+        collision_prev = (status == "collision");
 
         // ── Real trajectory update ──────────────────────────────────────
         switch (status_code(status)) {
@@ -323,7 +326,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                 if (status != last_status) std::cout << "[STATE] running" << std::endl; 
 
                 waypoint = nominal_traj.wp[r_idx];
-                play_sample(waypoint, *closest);
+                play_sample(waypoint, *closest, status);
                 ++i; ++r;
                 break;
             }
@@ -332,7 +335,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
                 while (r <= static_cast<int>(stop_end) && r < static_cast<int>(nominal_traj.wp.size())) {
                     waypoint = nominal_traj.wp[r];
-                    play_sample(waypoint, *closest);
+                    play_sample(waypoint, *closest, status);
                     ++i; ++r;
                 }
                 
@@ -343,7 +346,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                 if (status != last_status) std::cout << "[STATE] steady" << std::endl; 
 
                 waypoint = nominal_traj.wp[r_idx];
-                play_sample(waypoint, *closest);
+                play_sample(waypoint, *closest, status);
                 ++i;
                 break;
             }

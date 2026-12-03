@@ -19,9 +19,10 @@ robot away from the human while satisfying joint-limit and safety constraints.
 // ── Joint-limit instance for this solver ────────────────────────────────────
 static const KinematicsLimits k_limits;
 
-SSMPFLResult SSMPFLescape(const RobotModel& robot,
+bool SSMPFLescape(const RobotModel& robot,
                         double dt,
                         double stopping_time,
+                        const Waypoint& wp,
                         const Waypoint& wp_current,
                         const Waypoint& wp_ref,
                         const std::vector<Eigen::Vector3d>& ro_vec,
@@ -142,11 +143,17 @@ SSMPFLResult SSMPFLescape(const RobotModel& robot,
 
     qpOASES::QProblem qp(nV, nC);
 
-    qpOASES::Options options;
-    options.printLevel = qpOASES::PL_NONE;
-    options.terminationTolerance = 1e-6;
-    qp.setOptions(options);      // modifica
-
+    qpOASES::Options opt;
+    opt.setToMPC();
+    opt.setToReliable();
+    opt.terminationTolerance = 1e-10;
+    opt.numRefinementSteps   = 2;
+    opt.enableRegularisation = qpOASES::BT_TRUE;
+    opt.numRegularisationSteps = 1;
+    opt.enableDriftCorrection = 1;
+    opt.enableCholeskyRefactorisation = 1;
+    opt.printLevel = qpOASES::PL_NONE;
+    qp.setOptions(opt);
     int nWSR = 100;
 
     Eigen::VectorXd lbA = Eigen::VectorXd::Constant(nC, -qpOASES::INFTY);
@@ -159,27 +166,21 @@ SSMPFLResult SSMPFLescape(const RobotModel& robot,
     Eigen::VectorXd qddot(nV);
     qp.getPrimalSolution(qddot.data());
 
-    bool success = (status == qpOASES::SUCCESSFUL_RETURN);
-
-    // std::cout << "status: " << status << std::endl;
-
     // ── Build the result ────────────────────────────────────────────────────
-    SSMPFLResult out;
-    out.exitflag = success;
-
-    if (out.exitflag) {
-        out.q_next = q_t + dt * qdot_t + dt2 / 2.0 * qddot;
-        out.qd_next = qdot_t + dt * qddot;
-        out.qdd_next = qddot;
-        out.p_next = robot.GetJointPose("panda_link8", out.q_next).translation();
-        out.pd_next = robot.ComputeJacobian("panda_link8", out.q_next).topRows(3) * out.qd_next;
+    bool exitflag = (status == qpOASES::SUCCESSFUL_RETURN);
+    if (exitflag) {
+        wp.q = q_t + dt * qdot_t + dt2 / 2.0 * qddot;
+        wp.qd = qdot_t + dt * qddot;
+        wp.qdd = qddot;
+        wp.p = robot.GetJointPose("panda_link8", out.q_next).translation();
+        wp.pd = robot.ComputeJacobian("panda_link8", out.q_next).topRows(3) * out.qd_next;
     } else {
-        out.q_next = q_t;
-        out.qd_next = Eigen::VectorXd::Zero(n);
-        out.qdd_next = Eigen::VectorXd::Zero(n);
-        out.p_next = x_t;
-        out.pd_next = Eigen::Vector3d::Zero();
+        wp.q = Eigen::VectorXd::Zero(n);
+        wp.qd = Eigen::VectorXd::Zero(n);
+        wp.qdd = Eigen::VectorXd::Zero(n);
+        wp.p = x_t;
+        wp.pd = Eigen::Vector3d::Zero();
     }
     
-    return out;
+    return exitflag;
 }

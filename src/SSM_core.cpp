@@ -207,7 +207,7 @@ std::array<double, 4> capsuleCalculation(
 // and per-link safety constraints against an obstacle at ro
 // ─────────────────────────────────────────────────────────────────────────────
 bool SSM(double T_stop,
-    const Waypoint&         wp,
+    const Waypoint&         wp_ref,
     const Skeleton&         skeleton,
     const RobotModel&       robot,
     std::array<double, 4>&  radii,
@@ -215,9 +215,9 @@ bool SSM(double T_stop,
     
     if (skeleton.empty()) return false;
 
-    const Eigen::VectorXd& q    = wp.q;
-    const Eigen::VectorXd& q_p  = wp.qd;
-    const Eigen::VectorXd& q_pp = wp.qdd;
+    const Eigen::VectorXd& q    = wp_ref.q;
+    const Eigen::VectorXd& q_p  = wp_ref.qd;
+    const Eigen::VectorXd& q_pp = wp_ref.qdd;
 
     // The radii are logged by the collision checker on every call, so they
     // must hold a defined value even when no valid pair is found below
@@ -235,7 +235,7 @@ bool SSM(double T_stop,
     radii[0] = r_sw_r[0]; radii[1] = r_sw_r[1]; radii[2] = r_sw_r[2]; radii[3] = r_sw_r[3];
 
     // Stop condition: distance < human_radius + robot_radius
-    bool exitflag = closest.length < R_SW_H[closest.ind_h] + r_sw_r[closest.ind_r];
+    bool exitflag = closest.length >= R_SW_H[closest.ind_h] + r_sw_r[closest.ind_r];
 
     /*std::cout << "Min distance: " << min_dist
               << " threshold: " << R_SW_H[ind_h] + r_sw_r[ind_r] << "\n";*/

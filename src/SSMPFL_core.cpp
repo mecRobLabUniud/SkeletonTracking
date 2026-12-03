@@ -20,16 +20,16 @@ static const KinematicsLimits k_limits;
 bool SSMPFL(const RobotModel& robot,
                     double dt,
                     double stopping_time,
-                    const Waypoint& wp,
+                    const Waypoint& wp_ref,
                     const std::vector<Eigen::Vector3d>& ro_vec,
                     const std::vector<Eigen::Vector3d>& vo_vec,
                     const std::vector<double>& delta_vec) {
     const int n = 7;
     double dt2 = dt * dt;
 
-    const Eigen::VectorXd& q_t     = wp.q;
-    const Eigen::VectorXd& qdot_t  = wp.qd;
-    const Eigen::VectorXd& qddot_t = wp.qdd;
+    const Eigen::VectorXd& q_t     = wp_ref.q;
+    const Eigen::VectorXd& qdot_t  = wp_ref.qd;
+    const Eigen::VectorXd& qddot_t = wp_ref.qdd;
 
     // ── Current and predicted task state ────────────────────────────────────
     Eigen::VectorXd q_tp = q_t + dt * qdot_t;

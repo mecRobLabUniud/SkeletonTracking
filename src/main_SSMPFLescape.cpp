@@ -332,22 +332,22 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         // ── Core SSM, PFL and escape trajectory computation ──────────────────────────
         std::optional<DistanceResult> closest = human_to_robot_distance(skeleton, robot, real_traj.wp[i].q);
 
-        SSMPFLResult res = SSMPFLescape(robot, dt, stopping_time, real_traj.wp[i],
+        bool exitflag = SSMPFLescape(robot, dt, stopping_time, waypoint, real_traj.wp[i],
                                 nominal_traj.wp[r_idx], ro_vec, vo_vec, delta_vec);
 
-        exitflag_hist.push_back(res.exitflag);
+        exitflag_hist.push_back(exitflag);
 
         const bool collision = closest &&
                                closest->length <= HR_clearance[closest->ind_h];
 
-        const bool recent_safe = res.exitflag ||
+        const bool recent_safe = exitflag ||
                                  (exitflag_hist.size() >= 2 &&
                                   exitflag_hist[exitflag_hist.size() - 2]);
-        std::string status = collision ? "limited"
+        std::string status = collision ? "collision"
                                        : (recent_safe ? "running" : "limited");
 
         if (limited && !collision) {
-            resume_score += res.exitflag ? 1 : -resume_unsafe_penalty;
+            resume_score += exitflag ? 1 : -resume_unsafe_penalty;
             resume_score = std::clamp(resume_score, -resume_score_target,
                                       resume_score_target);
             status = (resume_score >= resume_score_target) ? "running" : "limited";
@@ -463,7 +463,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             case 0:  {
                 if (status != last_status) std::cout << "[STATE] running" << std::endl; 
 
-                waypoint = {res.q_next, res.qd_next, res.qdd_next, res.p_next, res.pd_next, g_t_log};
+                // waypoint = {res.q_next, res.qd_next, res.qdd_next, res.p_next, res.pd_next, g_t_log};
                 play_sample(waypoint, *closest, status);
                 ++i; ++r;
 

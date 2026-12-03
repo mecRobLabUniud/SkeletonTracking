@@ -341,7 +341,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         const bool recent_safe = exitflag ||
                                  (exitflag_hist.size() >= 2 &&
                                   exitflag_hist[exitflag_hist.size() - 2]);
-        std::string status = collision ? "limited"
+        std::string status = collision ? "collision"
                                        : (recent_safe ? "running" : "limited");
 
         if (limited && !collision) {

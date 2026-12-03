@@ -43,12 +43,12 @@ const std::array<double, 4> RV         = {0.085, 0.085, 0.06, 0.065};
 const std::array<double, 14> R_SW_H    = {0.16, 0.06, 0.06, 0.06, 0.06, 0.1, 0.1,
                                           0.15, 0.1, 0.1, 0.08, 0.08, 0.05, 0.05};
 
-const double T_REACTION      = 0.05;   // seconds
+const double T_REACTION      = 0.016;   // seconds
 const double CSI             = 0.0;    // Zd + Zr constant
 const double MAX_HUMAN_SPEED = 1.6;    // m/s
-const double Qpj = 10.0;
+const double Qpj = 50.0;
 const double Qpt = 1.0;
-const double Qv = 1.0;
+const double Qv = 0.1;
 // Penalty on |qdd - qdd_prev|^2. It damps bang-bang acceleration without
 // changing any QP constraint, so the PFL guarantees are preserved.
 const double Qacc = 0.02;
@@ -115,25 +115,13 @@ struct KinematicsLimits {
     Eigen::MatrixXd qdd_limits;
 };
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Output of one SSM+PFL QP step
-// ─────────────────────────────────────────────────────────────────────────────
-struct SSMPFLResult {
-    Eigen::VectorXd qdd_next;
-    Eigen::VectorXd qd_next;
-    Eigen::VectorXd q_next;
-    Eigen::Vector3d p_next;
-    Eigen::Vector3d pd_next;
-    bool exitflag;
-};
-
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Solve SSM calculation for separation distance subject to joint limits
 // and per-link safety constraints against an obstacle at ro
 // ─────────────────────────────────────────────────────────────────────────────
 bool SSM(double T_stop,
-        const Waypoint&         wp,
+        const Waypoint&         wp_ref,
         const Skeleton&         skeleton,
         const RobotModel&       robot,
         std::array<double, 4>&  radii,
@@ -147,7 +135,7 @@ bool SSM(double T_stop,
 bool SSMPFL(const RobotModel& robot,
                     double dt,
                     double stopping_time,
-                    const Waypoint& q_ref,
+                    const Waypoint& wp_ref,
                     const std::vector<Eigen::Vector3d>& ro_vec,
                     const std::vector<Eigen::Vector3d>& vo_vec,
                     const std::vector<double>& delta_vec);
@@ -157,10 +145,10 @@ bool SSMPFL(const RobotModel& robot,
 // Solve one SSM+PFL+escape QP step for joint acceleration subject to joint limits
 // and per-link safety constraints against an obstacle at ro
 // ─────────────────────────────────────────────────────────────────────────────
-SSMPFLResult SSMPFLescape(const RobotModel& robot,
+bool SSMPFLescape(const RobotModel& robot,
                         double dt,
                         double stopping_time,
-                        const Waypoint& wp_current,
+                        const Waypoint& wp_cur,
                         const Waypoint& wp_ref,
                         const std::vector<Eigen::Vector3d>& ro_vec,
                         const std::vector<Eigen::Vector3d>& vo_vec,
