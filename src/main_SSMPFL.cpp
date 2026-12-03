@@ -330,8 +330,8 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         // ── Core SSM and PFL computation ─────────────────────────────────────────────
         std::optional<DistanceResult> closest = human_to_robot_distance(skeleton, robot, real_traj.wp[i].q);
 
-        bool exitflag = SSMPFL(robot, dt, stopping_time, nominal_traj.wp[r_idx].q, nominal_traj.wp[r_idx].qd,
-                                    nominal_traj.wp[r_idx].qdd, ro_vec, vo_vec, delta_vec);
+        bool exitflag = SSMPFL(robot, dt, stopping_time, nominal_traj.wp[r_idx],
+                                    ro_vec, vo_vec, delta_vec);
 
         exitflag_hist.push_back(exitflag);
 
@@ -341,7 +341,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         const bool recent_safe = exitflag ||
                                  (exitflag_hist.size() >= 2 &&
                                   exitflag_hist[exitflag_hist.size() - 2]);
-        std::string status = collision ? "collision"
+        std::string status = collision ? "limited"
                                        : (recent_safe ? "running" : "limited");
 
         if (limited && !collision) {

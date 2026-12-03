@@ -13,6 +13,7 @@ robot away from the human while satisfying joint-limit and safety constraints.
 #include <qpOASES.hpp>
 
 #include "core.hpp"
+#include "trajectory_utils.hpp"
 #include "min_distance_calculation.hpp"
 
 // ── Joint-limit instance for this solver ────────────────────────────────────
@@ -21,18 +22,21 @@ static const KinematicsLimits k_limits;
 SSMPFLResult SSMPFLescape(const RobotModel& robot,
                         double dt,
                         double stopping_time,
-                        const Eigen::VectorXd& q_t,
-                        const Eigen::VectorXd& qdot_t,
-                        const Eigen::Vector3d& x_ref,
-                        const Eigen::Vector3d& xd_ref,
-                        const Eigen::VectorXd& q_ref,
-                        const Eigen::VectorXd& qdd_prev,
+                        const Waypoint& wp_current,
+                        const Waypoint& wp_ref,
                         const std::vector<Eigen::Vector3d>& ro_vec,
                         const std::vector<Eigen::Vector3d>& vo_vec,
                         const std::vector<double>& delta_vec) {
     const int n = 7;
     double dt2 = dt * dt;
     double dt4 = dt2 * dt2;
+
+    const Eigen::VectorXd& q_t      = wp_current.q;
+    const Eigen::VectorXd& qdot_t   = wp_current.qd;
+    const Eigen::VectorXd& qdd_prev = wp_current.qdd;
+    const Eigen::Vector3d& x_ref    = wp_ref.p;
+    const Eigen::Vector3d& xd_ref   = wp_ref.pd;
+    const Eigen::VectorXd& q_ref    = wp_ref.q;
 
     // ── Current and predicted task state ────────────────────────────────────
     Eigen::VectorXd q_tp = q_t + dt * qdot_t;

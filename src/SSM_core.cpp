@@ -13,6 +13,7 @@ computation and the SSM stop decision.
 #include <iostream>
 
 #include "core.hpp"
+#include "trajectory_utils.hpp"
 #include "geometry.h"
 
 Eigen::MatrixXd trajPoly5Numeric(
@@ -206,15 +207,17 @@ std::array<double, 4> capsuleCalculation(
 // and per-link safety constraints against an obstacle at ro
 // ─────────────────────────────────────────────────────────────────────────────
 bool SSM(double T_stop,
-    const Eigen::VectorXd&  q,
-    const Eigen::VectorXd&  q_p,
-    const Eigen::VectorXd&  q_pp,
+    const Waypoint&         wp,
     const Skeleton&         skeleton,
     const RobotModel&       robot,
     std::array<double, 4>&  radii,
     const DistanceResult&   closest) {
     
     if (skeleton.empty()) return false;
+
+    const Eigen::VectorXd& q    = wp.q;
+    const Eigen::VectorXd& q_p  = wp.qd;
+    const Eigen::VectorXd& q_pp = wp.qdd;
 
     // The radii are logged by the collision checker on every call, so they
     // must hold a defined value even when no valid pair is found below

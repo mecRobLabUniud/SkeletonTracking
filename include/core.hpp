@@ -15,6 +15,8 @@ core.hpp - Public interface of the SSM+PFL layer: joint-limit tables, the QP res
 #include "shared_state.h"
 #include "min_distance_calculation.hpp"
 
+struct Waypoint;
+
 //  Types
 
 // A capsule is defined by two 3D endpoints
@@ -44,9 +46,9 @@ const std::array<double, 14> R_SW_H    = {0.16, 0.06, 0.06, 0.06, 0.06, 0.1, 0.1
 const double T_REACTION      = 0.05;   // seconds
 const double CSI             = 0.0;    // Zd + Zr constant
 const double MAX_HUMAN_SPEED = 1.6;    // m/s
-const double Qpj = 70.0;
+const double Qpj = 10.0;
 const double Qpt = 1.0;
-const double Qv = 0.08;
+const double Qv = 1.0;
 // Penalty on |qdd - qdd_prev|^2. It damps bang-bang acceleration without
 // changing any QP constraint, so the PFL guarantees are preserved.
 const double Qacc = 0.02;
@@ -131,9 +133,7 @@ struct SSMPFLResult {
 // and per-link safety constraints against an obstacle at ro
 // ─────────────────────────────────────────────────────────────────────────────
 bool SSM(double T_stop,
-        const Eigen::VectorXd&  q,
-        const Eigen::VectorXd&  q_p,
-        const Eigen::VectorXd&  q_pp,
+        const Waypoint&         wp,
         const Skeleton&         skeleton,
         const RobotModel&       robot,
         std::array<double, 4>&  radii,
@@ -147,9 +147,7 @@ bool SSM(double T_stop,
 bool SSMPFL(const RobotModel& robot,
                     double dt,
                     double stopping_time,
-                    const Eigen::VectorXd& q_ref,
-                    const Eigen::VectorXd& qdot_ref,
-                    const Eigen::VectorXd& qddot_ref,
+                    const Waypoint& q_ref,
                     const std::vector<Eigen::Vector3d>& ro_vec,
                     const std::vector<Eigen::Vector3d>& vo_vec,
                     const std::vector<double>& delta_vec);
@@ -162,12 +160,8 @@ bool SSMPFL(const RobotModel& robot,
 SSMPFLResult SSMPFLescape(const RobotModel& robot,
                         double dt,
                         double stopping_time,
-                        const Eigen::VectorXd& q_t,
-                        const Eigen::VectorXd& qdot_t,
-                        const Eigen::Vector3d& x_ref,
-                        const Eigen::Vector3d& xd_ref,
-                        const Eigen::VectorXd& q_ref,
-                        const Eigen::VectorXd& qdd_prev,
+                        const Waypoint& wp_current,
+                        const Waypoint& wp_ref,
                         const std::vector<Eigen::Vector3d>& ro_vec,
                         const std::vector<Eigen::Vector3d>& vo_vec,
                         const std::vector<double>& delta_vec);

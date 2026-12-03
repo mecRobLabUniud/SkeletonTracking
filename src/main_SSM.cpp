@@ -144,7 +144,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
     // ── SSM simulation ───────────────────────────────────────────────────────
     Trajectory real_traj;
-    real_traj.status = "running";
+    real_traj.status.push_back("running");
     real_traj.wp.push_back({nominal_traj.wp[0].q,
                             nominal_traj.wp[0].qd,
                             Eigen::VectorXd::Zero(7),
@@ -153,7 +153,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                             nominal_traj.wp[0].timestamp});
     Waypoint waypoint;
 
-    nominal_traj.status = "running";
+    nominal_traj.status.push_back("running");
     bool collision_prev = false;
     int r = 1;
 
@@ -232,18 +232,15 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         const size_t r_idx = std::min<size_t>(static_cast<size_t>(std::max(r, 0)),
                                                nominal_traj.wp.size() - 1);
 
-        const Eigen::VectorXd& q_ref   = nominal_traj.wp[r_idx].q;
-        const Eigen::VectorXd& qd_ref  = nominal_traj.wp[r_idx].qd;
-        const Eigen::VectorXd& qdd_ref = nominal_traj.wp[r_idx].qdd;
-
         // ── Core SSM computation ─────────────────────────────────────────────
         std::array<double, 4> radii{};
-        std::optional<DistanceResult> closest = human_to_robot_distance(skeleton, robot, q_ref);
-        
-        const double stop_duration = optimizer.solve(q_ref, qd_ref, qdd_ref);
+        std::optional<DistanceResult> closest = human_to_robot_distance(skeleton, robot, nominal_traj.wp[r_idx].q);
 
-        nominal_traj.status = SSM(stop_duration, q_ref, qd_ref, qdd_ref, skeleton,
+        const double stop_duration = optimizer.solve(nominal_traj.wp[r_idx].q, nominal_traj.wp[r_idx].qd, nominal_traj.wp[r_idx].qdd);
+
+        const std::string ssm_status = SSM(stop_duration, nominal_traj.wp[r_idx], skeleton,
                            robot, radii, *closest) ? "collision" : "running";
+        nominal_traj.status.push_back(ssm_status);
 
         // ── Plays one waypoint at time ───────────────────────────────────────
         const auto play_sample = [&](Waypoint waypoint, const DistanceResult& dist) {
@@ -299,7 +296,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             payload.clear();
             payload.push_back(std::vector<double>(real_traj.wp[i + 1].p.data(), real_traj.wp[i + 1].p.data() + real_traj.wp[i + 1].p.size()));
             payload.push_back(std::vector<double>(waypoint.p.data(), waypoint.p.data() + waypoint.p.size()));
-            payload.push_back(nominal_traj.status);
+            payload.push_back(ssm_status);
             transmitters[2]->send_data(payload);
 
             next_time += std::chrono::milliseconds(period_ms);
@@ -309,16 +306,16 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         size_t stop_end = 0;
         // Robot status: "running", "stopping" or "steady" ("steady" is reserved).
         std::string status = "running";
-        if (nominal_traj.status == "collision" && !collision_prev) {
+        if (ssm_status == "collision" && !collision_prev) {
             std::cout << "++++++++++++++ COLLISION ++++++++++++++++" << std::endl;
             g_stop_count.fetch_add(1);  // R-STOPS: a genuine safety stop is triggered
             stop_end = stop_trajectory(nominal_traj, robot, nominal_traj.wp[r_idx].q, nominal_traj.wp[r_idx].qd, nominal_traj.wp[r_idx].qdd, r_idx*dt, stop_duration, dt);
             status = "stopping";
         }
-        else if (nominal_traj.status == "collision" && collision_prev) {
+        else if (ssm_status == "collision" && collision_prev) {
             status = "steady";
         }
-        collision_prev = (nominal_traj.status == "collision");
+        collision_prev = (ssm_status == "collision");
 
         // ── Real trajectory update ──────────────────────────────────────
         switch (status_code(status)) {
