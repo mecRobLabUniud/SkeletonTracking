@@ -14,14 +14,7 @@ trajectory_loader.hpp - Declaration of the CSV trajectory loader and of the Traj
 #include <vector>
 
 // ─────────────────────────────────────────────────────────────────────────────
-// A robot trajectory as stored on disk: the waypoints (either Cartesian
-// coordinates or joint configurations) and the cumulative time at which each
-// of them is reached.
-//
-// The trajectories live in src/trajectories:
-//   traiettoria.txt / t.txt        the plain format used by the demo
-//   testN/p_ref.csv + t_ref.csv   Cartesian waypoints of the set testN
-//   testN/q_ref.csv + t_ref.csv   joint waypoints of the set testN
+// Trajectory data
 // ─────────────────────────────────────────────────────────────────────────────
 struct TrajectoryData {
     std::vector<Eigen::Vector3d> p;  // Cartesian waypoints (empty if the file holds joint values)

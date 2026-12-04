@@ -17,6 +17,9 @@ obstacle constraints versus the commanded joint acceleration.
 // ── Joint-limit instance for this solver ────────────────────────────────────
 static const KinematicsLimits k_limits;
 
+// ─────────────────────────────────────────────────────────────────────────────
+// SSM plus PFL feasibility check
+// ─────────────────────────────────────────────────────────────────────────────
 bool SSMPFL(const RobotModel& robot,
                     double dt,
                     double stopping_time,
@@ -93,9 +96,6 @@ bool SSMPFL(const RobotModel& robot,
             ++row;
         }
     }
-
-    // auto check_matrix = A*qddot_t - b;
-    // bool success = (check_matrix.array() <= 0).all();
 
     // The residual holds one value per constraint row, i.e. 10 per obstacle:
     // it is dynamic, so that it fits both a single obstacle and no obstacle at

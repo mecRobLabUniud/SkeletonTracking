@@ -14,7 +14,7 @@ rula_score_computation.hpp - Declaration of the RULA scoring engine: keypoint in
 #include "skeleton.hpp"
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Minimal 3D vector with the geometric operations used by the RULA scorer
+// Vec3
 // ─────────────────────────────────────────────────────────────────────────────
 struct Vec3 {
     double x, y, z;
@@ -62,9 +62,8 @@ Vec3 toVec3(const Eigen::Vector3d& p);
 extern const Vec3 WORLD_UP;
 
 
-// ── Optional adjustment flags ───────────────────────────────────────────────
 // ─────────────────────────────────────────────────────────────────────────────
-// Posture details that cannot be inferred from the keypoints alone
+// Adjustment flags
 // ─────────────────────────────────────────────────────────────────────────────
 struct AdjustmentFlags {
     bool shoulderRaised    = false;
@@ -152,9 +151,8 @@ int lookupGroupB(int neck, int trunk, int legs);
 int lookupGrandScore(int scoreA, int scoreB);
 
 
-// ── Main structure ──────────────────────────────────────────────────────────
 // ─────────────────────────────────────────────────────────────────────────────
-// All intermediate and final RULA scores for one side of the body
+// RULA result
 // ─────────────────────────────────────────────────────────────────────────────
 struct RULAResult {
     int upperArmScore, lowerArmScore, wristScore, wristTwistScore;

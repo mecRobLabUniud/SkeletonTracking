@@ -16,6 +16,9 @@ computation and the SSM stop decision.
 #include "trajectory_utils.hpp"
 #include "geometry.h"
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Trajectory polynomial numeric
+// ─────────────────────────────────────────────────────────────────────────────
 Eigen::MatrixXd trajPoly5Numeric(
     double qi, double qi_p, double qi_pp,
     double qf, double qf_p, double qf_pp,
@@ -56,7 +59,9 @@ Eigen::MatrixXd trajPoly5Numeric(
 }
 
 
-// ── computeRobotCapsules ──────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
+// Compute robot capsules
+// ─────────────────────────────────────────────────────────────────────────────
 std::array<Capsule, 4> computeRobotCapsules(
     const RobotModel&      robot,
     const Eigen::VectorXd& q) {
@@ -85,7 +90,9 @@ std::array<Capsule, 4> computeRobotCapsules(
 }
 
 
-// ── computeMaxVelCapsule ──────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
+// Compute max velocity capsule
+// ─────────────────────────────────────────────────────────────────────────────
 std::array<double, 4> computeMaxVelCapsule(
     const RobotModel&            robot,
     const Eigen::VectorXd&       q,
@@ -135,7 +142,9 @@ std::array<double, 4> computeMaxVelCapsule(
 }
 
 
-// capsuleCalculation
+// ─────────────────────────────────────────────────────────────────────────────
+// Capsule calculation
+// ─────────────────────────────────────────────────────────────────────────────
 std::array<double, 4> capsuleCalculation(
     double                  T_stop,
     const Eigen::VectorXd&  q,
@@ -190,12 +199,6 @@ std::array<double, 4> capsuleCalculation(
         double Ss = trapz(dt_stop, vel_max_traj[i]);         // braking distance
         r_sw[i]   = RV[i] + Sh + Sr + Ss + CSI;
 
-        /*std::cout << "capsule " << i << ": T_stop=" << T_stop
-                  << " RV=" << RV[i] << " Sh=" << Sh
-                  << " Sr=" << Sr << " Ss=" << Ss
-                  << " vel0=" << vel_max_traj[i][0]
-                  << " vel_max=" << *std::max_element(vel_max_traj[i].begin(), vel_max_traj[i].end())
-                  << " r_sw=" << r_sw[i] << "\n";*/
     }
 
     return r_sw;
@@ -230,15 +233,10 @@ bool SSM(double T_stop,
     auto r_sw_r = capsuleCalculation(T_stop, q, q_p, q_pp,
                                       closest.c_h, closest.c_r, robot);
                                       
-    //std::cout << "saving radius\n";
-    
     radii[0] = r_sw_r[0]; radii[1] = r_sw_r[1]; radii[2] = r_sw_r[2]; radii[3] = r_sw_r[3];
 
     // Stop condition: distance < human_radius + robot_radius
     bool exitflag = closest.length >= R_SW_H[closest.ind_h] + r_sw_r[closest.ind_r];
-
-    /*std::cout << "Min distance: " << min_dist
-              << " threshold: " << R_SW_H[ind_h] + r_sw_r[ind_r] << "\n";*/
 
     return exitflag;
 }

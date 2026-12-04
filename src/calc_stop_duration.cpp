@@ -16,6 +16,9 @@ calc_stop_duration.cpp - CasADi/IPOPT NLP that computes the minimum feasible bra
 // sigmoid/Stribeck-style approximation, chosen specifically because it's differentiable everywhere,
 // including at dq=0. A hard sign(dq)-based Coulomb model would hand IPOPT
 // a non-smooth gradient right at zero velocity
+// ─────────────────────────────────────────────────────────────────────────────
+// Compute friction SX
+// ─────────────────────────────────────────────────────────────────────────────
 static casadi::SX computeFrictionSX(const casadi::SX& dq)
 {
     static const std::array<double, 7> phi1 = {5.4615e-01, 0.87224, 6.4068e-01,
@@ -37,11 +40,17 @@ static casadi::SX computeFrictionSX(const casadi::SX& dq)
 }
 
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Stop duration optimizer robot constructor
+// ─────────────────────────────────────────────────────────────────────────────
 StopDurationOptimizer::StopDurationOptimizer(const RobotModel& robot)
     : StopDurationOptimizer(robot.getModel())
 {
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Stop duration optimizer model constructor
+// ─────────────────────────────────────────────────────────────────────────────
 StopDurationOptimizer::StopDurationOptimizer(const pinocchio::Model& model)
     : stop_duration_prev_(UBX)  // mirrors: stop_duration_prec = ubx
 {
@@ -73,6 +82,9 @@ StopDurationOptimizer::StopDurationOptimizer(const pinocchio::Model& model)
     }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Trajectory polynomial fifth degree
+// ─────────────────────────────────────────────────────────────────────────────
 Poly5Traj StopDurationOptimizer::trajPoly5(
     casadi::SX qi,    casadi::SX qi_p,  casadi::SX qi_pp,
     casadi::SX qf,    casadi::SX qf_p,  casadi::SX qf_pp,
@@ -121,6 +133,9 @@ Poly5Traj StopDurationOptimizer::trajPoly5(
     return {q_out, qp_out, qpp_out};
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Build constraints
+// ─────────────────────────────────────────────────────────────────────────────
 casadi::SX StopDurationOptimizer::buildConstraints(casadi::SX x, casadi::SX p)
 {
     // p is 3x7: p[0,:] = q, p[1,:] = q_p, p[2,:] = q_pp
@@ -252,6 +267,9 @@ casadi::SX StopDurationOptimizer::buildConstraints(casadi::SX x, casadi::SX p)
     return casadi::SX::vertcat({c01, c02, c1, c2, c3, c4, c5});
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Create solver
+// ─────────────────────────────────────────────────────────────────────────────
 casadi::Function StopDurationOptimizer::createSolver()
 {
     // Optimization variable: stop duration
@@ -275,6 +293,9 @@ casadi::Function StopDurationOptimizer::createSolver()
     return casadi::nlpsol("solver", "ipopt", nlp, opts);
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Solve stop duration
+// ─────────────────────────────────────────────────────────────────────────────
 double StopDurationOptimizer::solve(
     const Eigen::VectorXd& q,
     const Eigen::VectorXd& q_p,

@@ -26,6 +26,9 @@ static double            g_t_log = 0.0;          // seconds, total accumulated c
 static double            g_idle_streak_duration = 0.0;
 
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Reset metrics
+// ─────────────────────────────────────────────────────────────────────────────
 static void resetMetrics() {
     g_stop_count.store(0);
     g_idle_time = 0.0;
@@ -37,6 +40,9 @@ static void resetMetrics() {
 
 std::array<std::string, 3> axis = {{"x", "y", "z"}};
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Write sample
+// ─────────────────────────────────────────────────────────────────────────────
 void writeSample(std::ofstream& outfile_dist, 
                 std::ofstream& outfile_q, 
                 std::ofstream& outfile_qd, 
@@ -91,6 +97,9 @@ void writeSample(std::ofstream& outfile_dist,
 }
 
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Logger thread
+// ─────────────────────────────────────────────────────────────────────────────
 void loggerThread(std::ofstream& outfile_dist, std::ofstream& outfile_q, std::ofstream& outfile_qd, std::ofstream& outfile_qdd,
                 std::ofstream& outfile_p, std::ofstream& outfile_pd) {
     LogSample s;

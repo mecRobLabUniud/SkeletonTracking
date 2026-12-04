@@ -29,79 +29,8 @@ main_SSM.cpp - SSM simulation main: replays a nominal trajectory and stops while
 #include "robot_capsules.hpp"
 #include "logs.hpp"
 #include "core.hpp"
+#include "task_common.hpp"
 #include "calc_stop_duration.h"
-
-// ── Parameters ──────────────────────────────────────────────────────────────
-const double rate_hz = 60.0;
-const double dt = 1.0 / rate_hz;
-constexpr double WORKSPACE_RADIUS          = 0.9;  // meters, from robot base
-constexpr double ROBOT_ACTIVE_VEL_THRESH   = 0.01;  // rad/s (joint velocity norm)
-constexpr double IDLE_DEBOUNCE_SEC         = 0.2;
-
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Commit a still-open idle streak once the robot starts moving again, or after
-// the whole task has finished.
-// ─────────────────────────────────────────────────────────────────────────────
-static void flushIdleStreak() {
-    if (g_idle_streak_duration >= IDLE_DEBOUNCE_SEC) {
-        g_idle_time += g_idle_streak_duration;
-    }
-    g_idle_streak_duration = 0.0;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Write the task metrics (T-TIME / R-IDLE / C-ACT-WS / R-STOPS) to disk
-// ─────────────────────────────────────────────────────────────────────────────
-static void writeMetricsFile(const std::string& pathname) {
-    double t_time    = g_t_log;
-    double idle_time = g_idle_time;
-    double conc_time = g_concurrent_ws_time;
-    double ws_time   = g_ws_time;
-    int    stops     = g_stop_count.load();
-
-    double r_idle_pct   = (t_time > 0.0) ? (idle_time / t_time) * 100.0 : 0.0;
-    double c_act_ws_pct = (t_time > 0.0) ? (conc_time / ws_time) * 100.0 : 0.0;
-
-    std::ofstream out(pathname + "metrics.txt");
-    out << "T-TIME (s)      : " << t_time      << "\n";
-    out << "R-IDLE (%)      : " << r_idle_pct   << "\n";
-    out << "C-ACT-WS (%)    : " << c_act_ws_pct << "\n";
-    out << "R-STOPS (count) : " << stops        << "\n";
-    out.close();
-
-    std::cout << "\n===== Task metrics =====\n";
-    std::cout << "T-TIME:   " << t_time      << " s\n";
-    std::cout << "R-IDLE:   " << r_idle_pct   << " %\n";
-    std::cout << "C-ACT-WS: " << c_act_ws_pct << " %\n";
-    std::cout << "R-STOPS:  " << stops        << "\n";
-    std::cout << "Saved to " << pathname << "metrics.txt\n";
-}
-
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Receive the merged skeleton published by data_merging.py
-//
-// The receive blocks until a message arrives; an empty vector is returned
-// only if the message carries no skeleton at all.
-// ─────────────────────────────────────────────────────────────────────────────
-static Skeleton receiveSkeleton(DataTransmitter& tx) {
-    const std::vector<nlohmann::json> data = tx.receive_data();
-    if (data.empty()) return {};
-    return json_to_keypoints(data[0]);
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// True when at least one valid skeleton point lies inside the robot workspace
-// ─────────────────────────────────────────────────────────────────────────────
-static bool humanInWorkspace(const Skeleton& skeleton) {
-    for (const auto& p : skeleton) {
-        if (p.hasNaN()) continue;
-        if (p.norm() < WORKSPACE_RADIUS) return true;
-    }
-    return false;
-}
-
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Run the simulated tracking task for the given trajectory index and working

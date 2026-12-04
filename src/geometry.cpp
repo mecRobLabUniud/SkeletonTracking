@@ -8,6 +8,9 @@ geometry.cpp - Numerical integration helper used by the stop-checking code.
 
 #include "geometry.h"
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Trapezoidal integration
+// ─────────────────────────────────────────────────────────────────────────────
 double trapz(const Eigen::VectorXd&        dt,
              const std::vector<double>&    values) {
     
@@ -17,3 +20,15 @@ double trapz(const Eigen::VectorXd&        dt,
     }
     return area;
 }
+
+
+
+                    
+/*
+░▀█▀░▀█▀░▀█▀░█░░░█▀▀
+░░█░░░█░░░█░░█░░░█▀▀
+░░▀░░▀▀▀░░▀░░▀▀▀░▀▀▀
+
+description
+*/                
+                    

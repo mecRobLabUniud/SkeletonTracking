@@ -32,6 +32,8 @@ inline constexpr std::array<double, 4> ROBOT_CAPSULE_RADII = {0.0, 0.0, 0.0, 0.0
 // The first point is the base origin, so that the web interface can place the
 // robot mesh at the origin of the world frame.
 // ─────────────────────────────────────────────────────────────────────────────
+// Robot capsule points
+// ─────────────────────────────────────────────────────────────────────────────
 inline std::array<std::array<double, 3>, 8> robotCapsulePoints(const RobotModel& robot,
                                                                 const Eigen::VectorXd& q) {
     // One forward kinematics pass, then the frames are read from the cache

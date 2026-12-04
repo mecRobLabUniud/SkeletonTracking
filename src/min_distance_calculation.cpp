@@ -14,6 +14,9 @@ skeleton segments and the robot link segments.
 #include <cmath>
 #include <limits>
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Segment to segment distance
+// ─────────────────────────────────────────────────────────────────────────────
 DistanceResult segm_to_segm_distance(
     const Eigen::Vector3d& p1,
     const Eigen::Vector3d& q1,
@@ -72,6 +75,9 @@ DistanceResult segm_to_segm_distance(
 }
 
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Human to segment distance
+// ─────────────────────────────────────────────────────────────────────────────
 std::optional<DistanceResult> human_to_segm_distance(
     const Skeleton& skeleton,
     const Eigen::Vector3d& p2,
@@ -109,6 +115,9 @@ std::optional<DistanceResult> human_to_segm_distance(
 }
 
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Human to robot distance
+// ─────────────────────────────────────────────────────────────────────────────
 std::optional<DistanceResult> human_to_robot_distance(
     const Skeleton& skeleton,
     const RobotModel& robot,
@@ -140,6 +149,9 @@ std::optional<DistanceResult> human_to_robot_distance(
 }
 
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Minimum SSM distance
+// ─────────────────────────────────────────────────────────────────────────────
 double minsSSM(const Eigen::Vector3d& ra,
                const Eigen::Vector3d& rb,
                const Eigen::Vector3d& ro,

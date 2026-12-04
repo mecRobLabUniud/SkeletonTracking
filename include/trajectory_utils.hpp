@@ -17,15 +17,14 @@ trajectory_utils.hpp - Declaration of the quintic trajectory generator and of th
 class RobotModel;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Quintic polynomial trajectory between two points (zero velocity and
-// acceleration at both ends)
+// Traj
 // ─────────────────────────────────────────────────────────────────────────────
 struct Traj {
     Eigen::MatrixXd p, v, a;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// One time-stamped sample of a trajectory
+// Waypoint
 // ─────────────────────────────────────────────────────────────────────────────
 struct Waypoint {
     Eigen::VectorXd q;
@@ -37,7 +36,7 @@ struct Waypoint {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Time-indexed joint and Cartesian trajectory container
+// Trajectory
 // ─────────────────────────────────────────────────────────────────────────────
 struct Trajectory {
     std::vector<Waypoint> wp;

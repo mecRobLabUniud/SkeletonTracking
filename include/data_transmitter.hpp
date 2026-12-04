@@ -35,7 +35,8 @@ namespace params {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// POSIX shared-memory segment (create or attach) with best-effort cleanup
+// ─────────────────────────────────────────────────────────────────────────────
+// Shared memory manager
 // ─────────────────────────────────────────────────────────────────────────────
 class SharedMemoryManager {
 public:
@@ -187,8 +188,8 @@ private:
 
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ZeroMQ socket paired with a shared-memory image buffer, used to stream
-// frames and serialized data between the C++ and Python processes
+// ─────────────────────────────────────────────────────────────────────────────
+// Data transmitter
 // ─────────────────────────────────────────────────────────────────────────────
 class DataTransmitter {
 public:

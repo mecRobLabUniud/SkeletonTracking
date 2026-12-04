@@ -16,7 +16,9 @@ shared_state.h - Cross-thread shared state: robot state, skeleton, stop flags, l
 #include "min_distance_calculation.hpp"
 #include "skeleton.hpp"
 
-//  Robot state 
+// ─────────────────────────────────────────────────────────────────────────────
+// Robot state
+// ─────────────────────────────────────────────────────────────────────────────
 // Written by control thread, read by collision checker thread
 struct RobotState {
     std::array<double, 7> q;
@@ -41,7 +43,9 @@ inline std::atomic<bool> trajectory_done{false};
 // check if robot is stale
 inline std::atomic<bool> skeleton_stale{false};
 
-// logging utility
+// ─────────────────────────────────────────────────────────────────────────────
+// Log sample
+// ─────────────────────────────────────────────────────────────────────────────
 struct LogSample {
     double t;
     std::array<double, 7> q, qd, qdd;
@@ -49,6 +53,9 @@ struct LogSample {
     DistanceResult distance;
 };
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Spcs ring buffer
+// ─────────────────────────────────────────────────────────────────────────────
 template <typename T, size_t N>
 class SpcsRingBuffer {
 public:
@@ -56,14 +63,6 @@ public:
         size_t head = head_.load(std::memory_order_relaxed);
         size_t next = (head + 1) % N;
         if (next == tail_.load(std::memory_order_acquire)) return false; // full, so drop
-        // size_t tail = tail_.load(std::memory_order_acquire);
-        // if (next == tail) {
-        //     // Buffer full: overwrite oldest item, advance tail too
-        //     buf_[head] = item;
-        //     head_.store(next, std::memory_order_release);
-        //     tail_.store((tail + 1) % N, std::memory_order_release);
-        //     return true;
-        // }
         buf_[head] = item;
         head_.store(next, std::memory_order_release);
         return true;

@@ -13,12 +13,18 @@ calc_stop_duration.h - Declaration of the CasADi stop-duration optimiser (NLP so
 #include <Eigen/Dense>
 #include "robot_model.hpp"
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Poly5 traj
+// ─────────────────────────────────────────────────────────────────────────────
 struct Poly5Traj {
     casadi::SX q;    // (N+1) x 1
     casadi::SX q_p;
     casadi::SX q_pp;
 };
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Stop duration optimizer
+// ─────────────────────────────────────────────────────────────────────────────
 class StopDurationOptimizer
 {
 public:

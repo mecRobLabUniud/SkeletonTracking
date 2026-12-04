@@ -29,6 +29,9 @@ std::vector<double> t_data;  // mirror of t_robot, kept for the debug dumps belo
 double reference_v_peak = 0.0;
 double reference_a_peak = 0.0;
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Update reference dynamics
+// ─────────────────────────────────────────────────────────────────────────────
 void update_reference_dynamics(const Trajectory& traj) {
     reference_v_peak = 0.0;
     reference_a_peak = 0.0;
@@ -171,6 +174,9 @@ struct WaypointDerivatives {
     std::vector<Eigen::VectorXd> qdd;
 };
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Estimate waypoint derivatives
+// ─────────────────────────────────────────────────────────────────────────────
 WaypointDerivatives estimate_waypoint_derivatives(
         const std::vector<Eigen::VectorXd>& q,
         const std::vector<double>& t,
@@ -209,6 +215,9 @@ WaypointDerivatives estimate_waypoint_derivatives(
 
 // Keep externally supplied derivatives (resume/stop states) inside the same
 // safety envelope as the estimated ones.
+// ─────────────────────────────────────────────────────────────────────────────
+// Clamp derivatives
+// ─────────────────────────────────────────────────────────────────────────────
 void clamp_derivatives(Eigen::VectorXd& qd, Eigen::VectorXd& qdd) {
     static const KinematicsLimits limits;
     const Eigen::VectorXd vmax = limits.qd_limits.row(1).transpose() * 0.3;

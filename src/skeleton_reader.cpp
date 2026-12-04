@@ -24,6 +24,9 @@ skeleton_reader.cpp - Background thread that subscribes to the merged multi-came
 // !skeleton.empty() (e.g. stop-duration/radii logging) still run instead of
 // silently skipping — the NaNs are the "no data" signal for their existing
 // NaN-aware distance calculations to catch.
+// ─────────────────────────────────────────────────────────────────────────────
+// Make NaN skeleton
+// ─────────────────────────────────────────────────────────────────────────────
 static Skeleton makeNaNSkeleton(size_t n) {
     return Skeleton(n, Eigen::Vector3d::Constant(NAN));
 }
@@ -35,6 +38,9 @@ static Skeleton makeNaNSkeleton(size_t n) {
 // those to JSON null before parsing, and json_to_double (utils.hpp) maps null
 // back to a quiet NaN, which is the "no data" signal downstream code expects.
 // Returns false on structural malformation (not an array / too short).
+// ─────────────────────────────────────────────────────────────────────────────
+// JSON point to vector
+// ─────────────────────────────────────────────────────────────────────────────
 static bool jsonPointToVector(const nlohmann::json& p, Eigen::Vector3d& out) {
     if (!p.is_array() || p.size() < 3) return false;
     out = Eigen::Vector3d(json_to_double(p[0]),
@@ -50,6 +56,9 @@ static bool jsonPointToVector(const nlohmann::json& p, Eigen::Vector3d& out) {
 // staleness are re-checked even when no frames arrive.
 // Writes to shared_skeleton, and sets skeleton_stale if no valid frame has
 // arrived within STALE_TIMEOUT_S.
+// ─────────────────────────────────────────────────────────────────────────────
+// Receive skeleton merged
+// ─────────────────────────────────────────────────────────────────────────────
 void receiveSkeletonMerged(const std::string& host, int device_id, const std::string& topic,
                             const std::string& log_path) {
     (void)host;  // DataTransmitter connects to localhost, mirroring the Python side

@@ -19,6 +19,9 @@ robot away from the human while satisfying joint-limit and safety constraints.
 // ── Joint-limit instance for this solver ────────────────────────────────────
 static const KinematicsLimits k_limits;
 
+// ─────────────────────────────────────────────────────────────────────────────
+// SSM plus PFL plus escape
+// ─────────────────────────────────────────────────────────────────────────────
 bool SSMPFLescape(const RobotModel& robot,
                         double dt,
                         double stopping_time,

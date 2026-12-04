@@ -19,7 +19,9 @@ struct Waypoint;
 
 //  Types
 
-// A capsule is defined by two 3D endpoints
+// ─────────────────────────────────────────────────────────────────────────────
+// Capsule
+// ─────────────────────────────────────────────────────────────────────────────
 struct Capsule {
     Eigen::Vector3d A;  // first endpoint
     Eigen::Vector3d B;  // second endpoint
@@ -93,7 +95,7 @@ std::array<double, 4> capsuleCalculation(
     const RobotModel&       robot);
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Kinematic and dynamic joint limits for the Franka Panda arm
+// Kinematics limits
 // ─────────────────────────────────────────────────────────────────────────────
 struct KinematicsLimits {
     KinematicsLimits() {
