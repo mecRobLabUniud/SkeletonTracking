@@ -35,7 +35,7 @@ class MarkerDetector:
     # Show the marker detection and return its pose matrix once accepted
     # ─────────────────────────────────────────────────────────────────────────
     def simple_calibration(self, marker_ID): 
-        for _ in range(3):
+        for _ in range(5):
             frame = self.tracker.get_color_frame()
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
             dictionary = aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_250)
