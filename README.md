@@ -78,10 +78,10 @@ Camera frames are exchanged out-of-band through POSIX shared memory segments nam
 
 **Hardware**
 - One or more Intel RealSense cameras (USB). Camera count is auto-detected via `lsusb` (Vendor ID `8086`).
-- (For calibration only) a printed ArUco marker (ID 34, `DICT_6X6_250`).
+- (For calibration) the printed ChArUco board at `scripts/charuco_board_A4.pdf` and ArUco marker ID 34 (`DICT_6X6_250`, 144 mm square); keep both rigidly fixed relative to each other.
 
 **Python** (`pip install`)
-- `pyrealsense2`, `ultralytics`, `opencv-python`, `numpy`
+- `pyrealsense2`, `ultralytics`, `opencv-contrib-python`, `numpy`
 - `mediapipe`, `zmq`, `flask`, `flask-socketio`
 - `pandas`, `pyyaml` (recording/training)
 
@@ -481,7 +481,22 @@ python3 scripts/web_interface.py <n_cameras> [--robot]
 
 ## Calibration
 
-`./run.sh --calibrate` detects a physical ArUco marker (ID 34) and writes a 4×4 camera→world transform to `scripts/data/calibration/pose_{serial}.txt` for each detected camera. `camera_stream.py` loads these files to express skeletons in the shared world frame. Calibrate once per camera before tracking.
+`./run.sh --calibrate` runs a two-phase, board-centric calibration that is robust
+to cameras 3-4 m apart with different angles of view:
+
+  1. Reference frame (one camera only): show the ChArUco board AND marker 34
+     together to ANY one camera and press `Y`. This locks the board->marker
+     transform, i.e. it shifts the reference system origin to marker 34.
+  2. Every camera: show ONLY the ChArUco board to each camera and press `Y` to
+     save its transform. The saved matrix is camera->marker =
+     (board->marker) @ (board->camera)^{-1}, written to
+     `scripts/data/calibration/pose_{serial}.txt`.
+
+Only one camera ever needs to see marker 34; all cameras must see the board.
+Hold still while the UI collects and averages samples. The saved 4x4 transforms
+map camera coordinates into marker 34's frame; `camera_stream.py` uses them as
+the shared frame. Print `scripts/charuco_board_A4.pdf` on A4 landscape at
+100% scale (do not fit to page).
 
 ## Outputs
 
