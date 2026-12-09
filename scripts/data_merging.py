@@ -72,11 +72,14 @@ def merging(dtrs, dts):
             confidences.append(confidence)
 
     merged_skeleton = []
+    # print(f'Skeleton: {skeletons}')
     for i in range(skel_len):
         skeleton_marker = [[skeleton[i][0] - robot_base_offset[0], 
                             skeleton[i][1] - robot_base_offset[1],
                             skeleton[i][2] - robot_base_offset[2]] for skeleton in skeletons if not skeleton==None]
         confidence_marker = [confidence[i] for confidence in confidences if not confidence==None]
+        # print(f'skeleton_marker {i}: {skeleton_marker}')
+        # print(f'confidence_marker {i}: {confidence_marker}')
         merged_skeleton.append(kfs[i].step(skeleton_marker, confidence_marker).tolist())
 
     reshaped_skeleton = reshape_structure(merged_skeleton)
@@ -96,7 +99,7 @@ def main():
         raise ValueError("No argument provided. Enter the number of cameras")   
     else:
         try:
-            n_devices = int(arg1)  
+            n_devices = int(arg1)
         except:
             raise ValueError(f"Wrong argument: {arg1}")
         

@@ -21,7 +21,7 @@ class KalmanFilter6D:
     # ─────────────────────────────────────────────────────────────────────────
     # Initialize the filter matrices and thresholds
     # ─────────────────────────────────────────────────────────────────────────
-    def __init__(self, max_position_jump=0.5, max_human_speed=5.0,
+    def __init__(self, max_position_jump=0.5, max_human_speed=2.0,
                  min_step_dt=1.0 / 60.0):
         self.conf_thresh = 0.5
         self.maha_thresh = 9.0
@@ -87,18 +87,12 @@ class KalmanFilter6D:
     def _is_physically_valid(self, z_k, now, reference_position, reference_time):
         position = np.asarray(z_k[:3], dtype=float)
         if not np.isfinite(position).all():
-            print("+++ 1")
             return False
         if reference_position is None or reference_time is None:
             return True
 
-        
-
         displacement = float(np.linalg.norm(position - reference_position))
-        print(f"position = {position}")
-        print(f"reference_position = {reference_position}")
         if displacement > self.max_position_jump:
-            print("+++ 2")
             return False
 
         # A floor prevents a division blow-up when two updates arrive almost
@@ -111,8 +105,10 @@ class KalmanFilter6D:
     # ─────────────────────────────────────────────────────────────────────────
     def step(self, measurement, confidence):
         now = time.perf_counter()
-        # Keep one reference for every camera in this frame. Updating it inside
-        # the loop would make the second camera look like an instantaneous move.
+        # Keep one reference for every camera in this frame. All cameras are
+        # validated against the same previous-frame state, so the fusion of all
+        # skeletons happens in a single phase: no camera's update becomes the
+        # reference for the next camera.
         reference_position = self.last_position
         reference_time = self.last_time
 
@@ -125,9 +121,7 @@ class KalmanFilter6D:
             if np.isnan(z_k).any():
                 continue
 
-            # self._is_physically_valid(z_k, now,
-            #                                  reference_position,
-            #                                  reference_time)
+            # # Reject outliers: teleports or inhuman speeds vs. previous frame.
             # if not self._is_physically_valid(z_k, now,
             #                                  reference_position,
             #                                  reference_time):
@@ -139,8 +133,31 @@ class KalmanFilter6D:
                 continue
             updated = True
 
-        # if updated:
         self.last_position = self.s_k[:3].copy()
         self.last_time = now
 
         return self.s_k[:3].copy() if updated else np.array([np.nan, np.nan, np.nan])
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # Weighted average of all valid measurements based on confidence, without
+    # running the Kalman predict/update cycle. Returns NaN when no measurement
+    # passes the confidence / validity filters.
+    # ─────────────────────────────────────────────────────────────────────────
+    def new_step(self, measurement, confidence):
+        valid_meas = []
+        valid_conf = []
+        for meas, conf in zip(measurement, confidence):
+            if conf < self.conf_thresh:
+                continue
+            meas = np.asarray(meas, dtype=float)
+            if np.isnan(meas).any() or not np.isfinite(meas).all():
+                continue
+            valid_meas.append(meas)
+            valid_conf.append(conf)
+
+        if not valid_meas:
+            return np.array([np.nan, np.nan, np.nan])
+
+        weights = np.asarray(valid_conf, dtype=float)
+        stacked = np.stack(valid_meas)
+        return np.average(stacked, axis=0, weights=weights).copy()

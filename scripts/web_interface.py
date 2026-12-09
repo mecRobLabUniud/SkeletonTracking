@@ -30,6 +30,28 @@ app = Flask(__name__,
 socketio = SocketIO(app, cors_allowed_origins="*")
 dtrs = None
 use_robot = False
+calibration_poses = None   # dict serial -> 4x4 list, loaded from data/calibration/
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Load saved calibration poses (camera->marker transforms)
+# ─────────────────────────────────────────────────────────────────────────────
+def load_calibration_poses():
+    """Return {serial: 4x4 matrix (list of lists)} from data/calibration/."""
+    import glob
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    cal_dir = os.path.join(script_dir, "data", "calibration")
+    poses = {}
+    for path in sorted(glob.glob(os.path.join(cal_dir, "pose_*.txt"))):
+        serial = os.path.basename(path).replace("pose_", "").replace(".txt", "")
+        try:
+            T = np.loadtxt(path, dtype=np.float64)
+            if T.shape == (4, 4):
+                poses[serial] = T.tolist()
+        except Exception as e:
+            print(f"[web] could not load calibration {path}: {e}")
+    print(f"[web] Loaded {len(poses)} calibration pose(s)")
+    return poses
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -58,11 +80,18 @@ def rula_thread():
 @set_rate(60)
 def send_data():
     try:
-        merged_skeleton = dtrs[n_devices].receive_data()[0]
-        
+        # Conflate sockets keep only the newest message, so receive_data() is
+        # called once and all arrays (skeleton + optional reference axes) are
+        # decoded from that same message.
+        received = dtrs[n_devices].receive_data()
+        merged_skeleton = received[0]
+        axes = received[2] if len(received) > 2 else None
+
         x = [pnt[0] if not np.isnan(pnt[0]) else None for pnt in merged_skeleton]
         y = [pnt[1] if not np.isnan(pnt[1]) else None for pnt in merged_skeleton]
         z = [pnt[2] if not np.isnan(pnt[2]) else None for pnt in merged_skeleton]
+
+        print(f"Skeleton: {x}, {y}, {z}")
 
         if use_robot:
             # Read one complete message per topic. Conflate sockets keep only
@@ -84,11 +113,12 @@ def send_data():
             p_r = traj_data[1]
             status = str(traj_data[2])
 
-            msg = {"x": x, "y": y, "z": z, "x_robot": x_robot, "y_robot": y_robot, "z_robot": z_robot,
+            msg = {"x": x, "y": y, "z": z, "axes": axes, "calibration": calibration_poses,
+             "x_robot": x_robot, "y_robot": y_robot, "z_robot": z_robot,
              "q_robot": q_robot, "radius": radius, "p_real": p_real, "p_r": p_r,
             "status": status}
         else:
-            msg = {"x": x, "y": y, "z": z}
+            msg = {"x": x, "y": y, "z": z, "axes": axes, "calibration": calibration_poses}
 
         socketio.emit("update_plot", msg)
         
@@ -150,7 +180,7 @@ def find_free_port(preferred, tries=50):
 # worker threads and the web server
 # ─────────────────────────────────────────────────────────────────────────────
 def main():
-    global dtrs, n_devices, use_robot
+    global dtrs, n_devices, use_robot, calibration_poses
     arg1 = sys.argv[1] if len(sys.argv) > 1 else None
     arg2 = sys.argv[2] if len(sys.argv) > 2 else None
     if arg1 is None:
@@ -174,9 +204,11 @@ def main():
         # dtrs.append(DataTransmitter("receiver", 13, "DISTANCE"))
         dtrs.append(DataTransmitter("receiver", 14, "TRAJDATA"))
 
-    threading.Thread(target=skeleton_thread, daemon=True).start()              
+    calibration_poses = load_calibration_poses()
+
+    threading.Thread(target=skeleton_thread, daemon=True).start()      
     threading.Thread(target=frame_thread, daemon=True).start()
-    threading.Thread(target=rula_thread, daemon=True).start()
+    threading.Thread(target=rula_thread, daemon=True).start()    
     
     port = find_free_port(WEB_PORT)
     if port != WEB_PORT:

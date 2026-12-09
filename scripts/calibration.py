@@ -36,20 +36,16 @@ DATA_DIR = os.path.join(SCRIPT_DIR, "data")
 CALIBRATION_DIR = os.path.join(DATA_DIR, "calibration")
 BOARD_IMAGE_PATH = os.path.join(DATA_DIR, "ArUco", "charuco_board.png")
 
-# 118 mm squares and 90 mm markers give an 826 x 590 mm board for 3-4 m use.
 BOARD_SQUARES_X = 7
 BOARD_SQUARES_Y = 5
-BOARD_SQUARE_LENGTH_M = 0.118
-BOARD_MARKER_LENGTH_M = 0.090
+BOARD_SQUARE_LENGTH_M = 0.054
+BOARD_MARKER_LENGTH_M = 0.041
 BOARD_DICTIONARY_ID = aruco.DICT_5X5_100
-BOARD_PRINT_SIZE_MM = (826, 590)
+BOARD_PRINT_SIZE_MM = (378, 270)
 BOARD_PRINT_DPI = 300
 MARKER34_ID = 34
 MARKER34_DICTIONARY_ID = aruco.DICT_6X6_250
-MARKER34_LENGTH_M = 0.144
-# Minimum interpolated ChArUco corners required for a usable board pose.
-# Lowered from 8 to 6 so distant/oblique boards still produce a pose while
-# keeping solvePnP well conditioned (needs >= 4 points).
+MARKER34_LENGTH_M = 0.143
 MIN_CHARUCO_CORNERS = 6
 
 # Rolling window of recent detections averaged before saving.

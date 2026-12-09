@@ -12,6 +12,27 @@ let rula_score = 0;
 let rula = true;
 const socket = io();
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 3-axis reference frame gizmos (one per calibrated camera pose)
+// ─────────────────────────────────────────────────────────────────────────────
+const AXIS_RADIUS = 0.004;
+const AXIS_LENGTH = 0.25;
+const AXIS_COLORS = [0xff0000, 0x00ff00, 0x0000ff]; // X = red, Y = green, Z = blue
+const MAX_GIZMOS = 8;
+let axisGizmos = []   // axisGizmos[g] = [xMesh, yMesh, zMesh]
+
+for (let g = 0; g < MAX_GIZMOS; g++) {
+    axisGizmos.push([]);
+    for (let i = 0; i < 3; i++) {
+        const geometry = new THREE.CylinderGeometry(AXIS_RADIUS, AXIS_RADIUS, 1, 8);
+        const material = new THREE.MeshBasicMaterial({ color: AXIS_COLORS[i] });
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.visible = false;
+        scene.add(mesh);
+        axisGizmos[g].push(mesh);
+    }
+}
+
 let human_caps = []
 for (const _ of MP_SKELETON) {
     human_caps.push(createCapsule(0.5));
@@ -19,6 +40,28 @@ for (const _ of MP_SKELETON) {
 let robot_caps = []
 for (const _ of MP_SKELETON) {
     robot_caps.push(createCapsule(0.05));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Draw one axis (origin -> tip) of a reference frame gizmo
+// ─────────────────────────────────────────────────────────────────────────────
+function updateAxisGizmo(slot, origin, tip, colorIndex) {
+    const mesh = axisGizmos[slot][colorIndex];
+    const start = new THREE.Vector3(origin[0], origin[1], origin[2]);
+    const end = new THREE.Vector3(tip[0], tip[1], tip[2]);
+    const length = start.distanceTo(end);
+    if (length === 0 || !isFinite(length)) {
+        mesh.visible = false;
+        return;
+    }
+    const mid = start.clone().add(end).multiplyScalar(0.5);
+
+    mesh.geometry.dispose();
+    mesh.geometry = new THREE.CylinderGeometry(AXIS_RADIUS, AXIS_RADIUS, length, 8);
+    mesh.position.copy(mid);
+    const dir = end.clone().sub(start).normalize();
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    mesh.visible = true;
 }
 
 
@@ -119,6 +162,26 @@ function update_plot() {
             else {
                 human_caps[i].visible = false;
             }
+        }
+
+        // ── Draw the 3-axis reference frame gizmos (calibration reference) ──
+        if (point.axes) {
+            const nGizmos = point.axes.length;
+            for (let g = 0; g < MAX_GIZMOS; g++) {
+                if (g < nGizmos) {
+                    const gizmo = point.axes[g]; // [origin, x_tip, y_tip, z_tip]
+                    const o = gizmo[0];
+                    updateAxisGizmo(g, o, gizmo[1], 0); // X axis
+                    updateAxisGizmo(g, o, gizmo[2], 1); // Y axis
+                    updateAxisGizmo(g, o, gizmo[3], 2); // Z axis
+                }
+                else {
+                    axisGizmos[g].forEach(m => m.visible = false);
+                }
+            }
+        }
+        else {
+            axisGizmos.forEach(gizmo => gizmo.forEach(m => m.visible = false));
         }
 
 

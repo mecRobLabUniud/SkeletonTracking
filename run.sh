@@ -48,7 +48,7 @@ cd ..
 # --- Parse arguments (order-independent) ---
 while [ $# -gt 0 ]; do
     case "$1" in
-        --track|--record|--stream|--calibrate|-x|--build)
+        --track|--record|--stream|--calibrate|-x|--build|--test-calibration)
             if [ -n "$mode" ]; then
                 echo "Error: only one mode may be specified (got '$mode' and '$1')." >&2
                 exit 1
@@ -155,6 +155,7 @@ data_recording="python3 $dir/scripts/data_recording.py"
 data_merging="python3 $dir/scripts/data_merging.py"
 web_interface="python3 $dir/scripts/web_interface.py"
 calibration="python3 $dir/scripts/calibration.py"
+test_calibration="python3 $dir/scripts/test_calibration.py"
 rula_evaluation="$dir/build/rula_evaluation"
 ros_controller="ros2 launch /home/lab/SkeletonTracking/launch/real_robot.launch.py \
         start_controller:=true traj_index:=3 \
@@ -256,5 +257,14 @@ case "$mode" in
     --calibrate)
         echo "Starting calibration procedure..."
         $calibration
+        ;;
+
+    --test-calibration)
+        echo "Starting calibration test procedure..."
+        $test_calibration "1" &
+        sleep 0.1
+        $camera_stream &
+        $rula_evaluation &
+        $web_interface "1"
         ;;
 esac
