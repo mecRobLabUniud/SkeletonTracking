@@ -11,6 +11,7 @@ web_interface.py - Flask/SocketIO dashboard that live-plots the merged skeleton,
 import socket
 import webbrowser
 import threading
+import time
 import os
 import numpy as np
 import sys
@@ -29,7 +30,9 @@ app = Flask(__name__,
             static_url_path='')
 socketio = SocketIO(app, cors_allowed_origins="*")
 dtrs = None
+dtrs_raw = None
 use_robot = False
+raw_mode = False          # True when running --stream-raw: no merged skeleton expected
 calibration_poses = None   # dict serial -> 4x4 list, loaded from data/calibration/
 
 
@@ -71,7 +74,10 @@ def send_rula_score():
 # ─────────────────────────────────────────────────────────────────────────────
 def rula_thread():
     while True:
-        send_rula_score()
+        if not raw_mode:
+            send_rula_score()
+        else:
+            time.sleep(1)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -80,18 +86,54 @@ def rula_thread():
 @set_rate(60)
 def send_data():
     try:
-        # Conflate sockets keep only the newest message, so receive_data() is
-        # called once and all arrays (skeleton + optional reference axes) are
-        # decoded from that same message.
-        received = dtrs[n_devices].receive_data()
-        merged_skeleton = received[0]
-        axes = received[2] if len(received) > 2 else None
+        # ── Merged skeleton (only when data_merging.py is running) ──────────
+        x = y = z = []
+        raw_skeletons = []
+        axes = None
+        if not raw_mode:
+            # Conflate sockets keep only the newest message, so receive_data()
+            # is called once and all arrays (skeleton + optional reference axes)
+            # are decoded from that same message.
+            received = dtrs[n_devices].receive_data()
+            merged_skeleton = received[0]
+            axes = received[2] if len(received) > 2 else None
 
-        x = [pnt[0] if not np.isnan(pnt[0]) else None for pnt in merged_skeleton]
-        y = [pnt[1] if not np.isnan(pnt[1]) else None for pnt in merged_skeleton]
-        z = [pnt[2] if not np.isnan(pnt[2]) else None for pnt in merged_skeleton]
+            x = [pnt[0] if not np.isnan(pnt[0]) else None for pnt in merged_skeleton]
+            y = [pnt[1] if not np.isnan(pnt[1]) else None for pnt in merged_skeleton]
+            z = [pnt[2] if not np.isnan(pnt[2]) else None for pnt in merged_skeleton]
 
-        print(f"Skeleton: {x}, {y}, {z}")
+            print(f"Skeleton: {x}, {y}, {z}")
+
+        else:
+            # ── Receive each camera's raw skeleton separately ───────────────────
+            for n in range(n_devices):
+                try:
+                    raw = dtrs_raw[n].receive_data()
+                except Exception as e:
+                    print(f"Raw skeleton {n} receive error: {e}", flush=True)
+                    raw_skeletons.append(None)
+                    continue
+                try:
+                    if not isinstance(raw, list) or len(raw) < 1:
+                        print(f"Raw skeleton {n}: unexpected data type {type(raw)}")
+                        raw_skeletons.append(None)
+                        continue
+                    if raw[0] is None:
+                        raw_skeletons.append(None)
+                        continue
+                    sk = []
+                    for pnt in raw[0]:
+                        if pnt is None:
+                            sk.append([None, None, None])
+                        else:
+                            sk.append([pnt[0], pnt[1], pnt[2]])
+                    conf = raw[1] if len(raw) > 1 and raw[1] is not None else [1.0] * len(sk)
+                    raw_skeletons.append({"x": [p[0] for p in sk], "y": [p[1] for p in sk], "z": [p[2] for p in sk], "confidence": conf})
+                except Exception as e:
+                    print(f"Raw skeleton {n} parse error: {e}")
+                    raw_skeletons.append(None)
+
+        print('========================')
 
         if use_robot:
             # Read one complete message per topic. Conflate sockets keep only
@@ -113,12 +155,14 @@ def send_data():
             p_r = traj_data[1]
             status = str(traj_data[2])
 
-            msg = {"x": x, "y": y, "z": z, "axes": axes, "calibration": calibration_poses,
+            msg = {"x": x, "y": y, "z": z, "axes": axes, "calibration": calibration_poses, "raw_skeletons": raw_skeletons,
              "x_robot": x_robot, "y_robot": y_robot, "z_robot": z_robot,
              "q_robot": q_robot, "radius": radius, "p_real": p_real, "p_r": p_r,
             "status": status}
+
+            print(msg)
         else:
-            msg = {"x": x, "y": y, "z": z, "axes": axes, "calibration": calibration_poses}
+            msg = {"x": x, "y": y, "z": z, "axes": axes, "calibration": calibration_poses, "raw_skeletons": raw_skeletons}
 
         socketio.emit("update_plot", msg)
         
@@ -180,9 +224,10 @@ def find_free_port(preferred, tries=50):
 # worker threads and the web server
 # ─────────────────────────────────────────────────────────────────────────────
 def main():
-    global dtrs, n_devices, use_robot, calibration_poses
+    global dtrs, dtrs_raw, n_devices, use_robot, raw_mode, calibration_poses
     arg1 = sys.argv[1] if len(sys.argv) > 1 else None
     arg2 = sys.argv[2] if len(sys.argv) > 2 else None
+    arg3 = sys.argv[3] if len(sys.argv) > 3 else None
     if arg1 is None:
         raise ValueError("No argument provided. Enter the number of cameras")   
     else:
@@ -193,18 +238,29 @@ def main():
         try:
             if arg2 == "--robot":
                 use_robot = True
+            elif arg2 == "--raw":
+                raw_mode = True
         except:
             raise ValueError(f"Wrong argument: {arg2}")
+        try:
+            if arg3 == "--robot":
+                use_robot = True
+        except:
+            raise ValueError(f"Wrong argument: {arg3}")
 
     dtrs = [DataTransmitter("receiver", n, "SINGLE_CAMERA") for n in range(n_devices)]
-    dtrs.append(DataTransmitter("receiver", 10, "MERGED"))
-    dtrs.append(DataTransmitter("receiver", 11, "RULA"))
+    if not raw_mode:
+        dtrs.append(DataTransmitter("receiver", 10, "MERGED"))
+        dtrs.append(DataTransmitter("receiver", 11, "RULA"))
     if use_robot: 
         dtrs.append(DataTransmitter("receiver", 12, "ROBOT"))
-        # dtrs.append(DataTransmitter("receiver", 13, "DISTANCE"))
         dtrs.append(DataTransmitter("receiver", 14, "TRAJDATA"))
 
     calibration_poses = load_calibration_poses()
+
+    # Receivers for each camera's raw skeleton (from stream_raw_skeletons.py)
+    # Use base port 7000 to match the senders in stream_raw_skeletons.py
+    dtrs_raw = [DataTransmitter("receiver", n, "RAW_SKELETON", port=7000) for n in range(n_devices)]
 
     threading.Thread(target=skeleton_thread, daemon=True).start()      
     threading.Thread(target=frame_thread, daemon=True).start()

@@ -316,9 +316,17 @@ class DataTransmitter:
     # ─────────────────────────────────────────────────────────────────────────
     @requires("receiver")
     def _receive_data(self):
-        packed = self.receive_packed_msg()
-        _, *packed_data = packed.split("; ")
-        return [json.loads(packed) for packed in packed_data]
+        try:
+            packed = self.receive_packed_msg()
+        except Exception as e:
+            print(f"[DataTransmitter {self.topic}_{self.device_id}] receive_packed_msg error: {e}, socket={self.socket}", flush=True)
+            return [None, [1.0]]
+        try:
+            _, *packed_data = packed.split("; ")
+            return [json.loads(packed) for packed in packed_data]
+        except Exception as e:
+            print(f"[DataTransmitter {self.topic}_{self.device_id}] parse error: {e}, packed={type(packed)}", flush=True)
+            return [None, [1.0]]
     
     # ─────────────────────────────────────────────────────────────────────────
     # Receive and decode the RULA score

@@ -37,6 +37,16 @@ let human_caps = []
 for (const _ of MP_SKELETON) {
     human_caps.push(createCapsule(0.5));
 }
+// Raw skeleton from camera 0 (blue tint)
+let human_caps0 = []
+for (const _ of MP_SKELETON) {
+    human_caps0.push(createCapsule(0.5));
+}
+// Raw skeleton from camera 1 (orange tint)
+let human_caps1 = []
+for (const _ of MP_SKELETON) {
+    human_caps1.push(createCapsule(0.5));
+}
 let robot_caps = []
 for (const _ of MP_SKELETON) {
     robot_caps.push(createCapsule(0.05));
@@ -87,7 +97,7 @@ function createCapsule(opacity = 0.5) {
 }
 
 
-function updateCapsule(capsule, p1, p2, radius = 0.05, rula = false, opacity = 0.8) {
+function updateCapsule(capsule, p1, p2, radius = 0.05, rula = false, opacity = 0.8, colorOverride = null) {
     const start = new THREE.Vector3(p1.x, p1.y, p1.z);
     const end   = new THREE.Vector3(p2.x, p2.y, p2.z);
 
@@ -96,8 +106,8 @@ function updateCapsule(capsule, p1, p2, radius = 0.05, rula = false, opacity = 0
 
     
 
-    let caps_color = '#aaaaaa';
-    if (rula) {
+    let caps_color = colorOverride || '#aaaaaa';
+    if (rula && !colorOverride) {
         switch (rula_score) {
             case 1:
                 caps_color = '#9CCB3B';
@@ -162,6 +172,54 @@ function update_plot() {
             else {
                 human_caps[i].visible = false;
             }
+        }
+
+        // ── Draw raw skeleton from camera 0 (blue) ──
+        if (point.raw_skeletons && point.raw_skeletons[0]) {
+            const s0 = point.raw_skeletons[0];
+            for (let i = 0; i < MP_SKELETON.length; i++) {
+                const a = MP_SKELETON[i][0];
+                const b = MP_SKELETON[i][1];
+                if (s0.x[a] != null && s0.x[b] != null) {
+                    human_caps0[i] = updateCapsule(
+                        human_caps0[i],
+                        { x: s0.x[a], y: s0.y[a], z: s0.z[a] },
+                        { x: s0.x[b], y: s0.y[b], z: s0.z[b] },
+                        r_sw_h[i], false, 0.8, '#3399ff'
+                    );
+                    human_caps0[i].visible = true;
+                }
+                else {
+                    human_caps0[i].visible = false;
+                }
+            }
+        }
+        else {
+            human_caps0.forEach(c => c.visible = false);
+        }
+
+        // ── Draw raw skeleton from camera 1 (orange) ──
+        if (point.raw_skeletons && point.raw_skeletons[1]) {
+            const s1 = point.raw_skeletons[1];
+            for (let i = 0; i < MP_SKELETON.length; i++) {
+                const a = MP_SKELETON[i][0];
+                const b = MP_SKELETON[i][1];
+                if (s1.x[a] != null && s1.x[b] != null) {
+                    human_caps1[i] = updateCapsule(
+                        human_caps1[i],
+                        { x: s1.x[a], y: s1.y[a], z: s1.z[a] },
+                        { x: s1.x[b], y: s1.y[b], z: s1.z[b] },
+                        r_sw_h[i], false, 0.8, '#ff9933'
+                    );
+                    human_caps1[i].visible = true;
+                }
+                else {
+                    human_caps1[i].visible = false;
+                }
+            }
+        }
+        else {
+            human_caps1.forEach(c => c.visible = false);
         }
 
         // ── Draw the 3-axis reference frame gizmos (calibration reference) ──

@@ -26,6 +26,7 @@ Modes (choose exactly one):
   --track           Start tracking procedure
   --record          Start recording procedure
   --stream          Start streaming procedure
+  --stream-raw      Stream raw per-camera skeletons (no merging)
   --calibrate       Start calibration procedure
 
 Options:
@@ -48,7 +49,7 @@ cd ..
 # --- Parse arguments (order-independent) ---
 while [ $# -gt 0 ]; do
     case "$1" in
-        --track|--record|--stream|--calibrate|-x|--build|--test-calibration)
+        --track|--record|--stream|--stream-raw|--calibrate|-x|--build|--test-calibration)
             if [ -n "$mode" ]; then
                 echo "Error: only one mode may be specified (got '$mode' and '$1')." >&2
                 exit 1
@@ -143,7 +144,7 @@ n_devices=$(lsusb | grep -c 8086 || true)
 # ── Stop leftovers of a previous run: they keep the ZMQ ports (6000+) and the
 # ── shared-memory segments busy, which makes every new run fail ──────────────
 # (anchored so that e.g. a "gdb --args ./build/main_SSMPFL" session is not killed)
-pkill -9 -f "^python3 $dir/scripts/(data_recording|data_merging|camera_stream|web_interface|calibration)\.py" 2>/dev/null || true
+pkill -9 -f "^python3 $dir/scripts/(data_recording|data_merging|camera_stream|web_interface|calibration|stream_raw_skeletons)\.py" 2>/dev/null || true
 pkill -9 -f "^$dir/build/(rula_evaluation|main_)" 2>/dev/null || true
 sleep 0.2
 rm -f /dev/shm/shared_image* 2>/dev/null || true
@@ -153,6 +154,7 @@ trap 'kill 0' INT TERM
 camera_stream="python3 $dir/scripts/camera_stream.py"
 data_recording="python3 $dir/scripts/data_recording.py"
 data_merging="python3 $dir/scripts/data_merging.py"
+stream_raw_skeletons="python3 $dir/scripts/stream_raw_skeletons.py"
 web_interface="python3 $dir/scripts/web_interface.py"
 calibration="python3 $dir/scripts/calibration.py"
 test_calibration="python3 $dir/scripts/test_calibration.py"
@@ -232,6 +234,20 @@ case "$mode" in
             else
                 $web_interface "$n_devices"
             fi
+        else
+            wait
+        fi
+        ;;
+
+    --stream-raw)
+        echo "Starting raw skeleton streaming procedure..."
+        $stream_raw_skeletons "$n_devices" &
+        sleep 0.5
+        $camera_stream &
+        sleep 0.5
+        if [ "$use_gui" = true ]; then
+            sleep 1
+            $web_interface "$n_devices" "--raw"
         else
             wait
         fi
