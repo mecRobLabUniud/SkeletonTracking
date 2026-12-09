@@ -84,7 +84,7 @@ def main():
         trackers.append(tracker)
 
         serial = tracker.get_serial_number()
-        rotation_matrix = load_rotation_matrix(os.path.join(script_dir, f"data/calibration/pose_{serial}.txt"))
+        rotation_matrix = load_rotation_matrix(os.path.join(script_dir, f"../data/calibration/pose_{serial}.txt"))
         rotation_matrices.append(rotation_matrix)
 
         print(f"Device {n} initialized: {device.get_info(rs.camera_info.name)} (SN: {device.get_info(rs.camera_info.serial_number)})")

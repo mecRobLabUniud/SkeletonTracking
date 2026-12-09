@@ -101,9 +101,6 @@ def send_data():
             x = [pnt[0] if not np.isnan(pnt[0]) else None for pnt in merged_skeleton]
             y = [pnt[1] if not np.isnan(pnt[1]) else None for pnt in merged_skeleton]
             z = [pnt[2] if not np.isnan(pnt[2]) else None for pnt in merged_skeleton]
-
-            print(f"Skeleton: {x}, {y}, {z}")
-
         else:
             # ── Receive each camera's raw skeleton separately ───────────────────
             for n in range(n_devices):
@@ -132,8 +129,6 @@ def send_data():
                 except Exception as e:
                     print(f"Raw skeleton {n} parse error: {e}")
                     raw_skeletons.append(None)
-
-        print('========================')
 
         if use_robot:
             # Read one complete message per topic. Conflate sockets keep only

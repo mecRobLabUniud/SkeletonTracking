@@ -32,7 +32,7 @@ import pyrealsense2 as rs
 
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(SCRIPT_DIR, "data")
+DATA_DIR = os.path.join(SCRIPT_DIR, "..", "data")
 CALIBRATION_DIR = os.path.join(DATA_DIR, "calibration")
 BOARD_IMAGE_PATH = os.path.join(DATA_DIR, "ArUco", "charuco_board.png")
 
@@ -226,6 +226,34 @@ def average_transforms(samples):
     return transform
 
 
+def to_cv_camera(intrinsics, distortion=None):
+    """Return (K, D) as NumPy arrays that OpenCV accepts."""
+    if hasattr(intrinsics, "fx"):        # pyrealsense2.intrinsics
+        K = [[intrinsics.fx, 0, intrinsics.ppx],
+             [0, intrinsics.fy, intrinsics.ppy],
+             [0, 0, 1]]
+        if distortion is None:
+            distortion = intrinsics.coeffs
+    elif hasattr(intrinsics, "K"):       # ROS sensor_msgs/CameraInfo
+        K = intrinsics.K
+        if distortion is None:
+            distortion = intrinsics.D
+    elif isinstance(intrinsics, dict):   # adjust keys to match your file
+        K = intrinsics.get("camera_matrix", intrinsics.get("K"))
+        if K is None:
+            K = [[intrinsics["fx"], 0, intrinsics["cx"]],
+                 [0, intrinsics["fy"], intrinsics["cy"]],
+                 [0, 0, 1]]
+        elif isinstance(K, dict):        # ROS calibration YAML
+            K = K["data"]
+    else:
+        K = intrinsics
+
+    K = np.asarray(K, dtype=np.float64).reshape(3, 3)
+    D = np.zeros(5) if distortion is None else np.asarray(distortion, dtype=np.float64).ravel()
+    return K, D
+
+
 def reference_session(serial, board_detector, marker34_detector, board):
     """Phase 1: lock the board->marker reference from any one camera.
 
@@ -290,21 +318,43 @@ def reference_session(serial, board_detector, marker34_detector, board):
                 color = (0, 200, 0)
             else:
                 status = "Show board + marker 34 together"
-                color = (0, 0, 255)
+                color = (0, 0, 255)    
+
+            # ── Build the 4x4 camera pose matrix ─────────────────────
+            axis = np.float32([[-0.01, -0.01, 0], [-0.01, 0.01, 0], [0.01, -0.01, 0], [0.01, 0.01, 0]]).reshape(-1, 3)
+            R_mat, _ = cv2.Rodrigues(marker_pose[0])
+            rotation_matrix = np.eye(4, dtype=np.float32)
+            rotation_matrix[:3, :3] = R_mat
+            rotation_matrix[:3, 3] = marker_pose[1].flatten()
+            rotation_matrix = np.linalg.inv(rotation_matrix)
+
+            K, D = to_cv_camera(intrinsics, distortion)
+            imgpts, _ = cv2.projectPoints(axis, marker_pose[0], marker_pose[1], K, D)
+
+            cv2.drawFrameAxes(frame, K, D, marker_pose[0], marker_pose[1], length=0.1)
+            relativePoint = (int(imgpts[0][0][0]), int(imgpts[0][0][1]))
+            cv2.circle(frame, relativePoint, 2, (255, 255, 0))
 
             cv2.putText(frame, status, (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
             cv2.imshow(window_name, frame)
 
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("y"), ord("Y")) and samples:
-                # Average the shared board->marker reference over captured samples.
-                m_from_b_list = [
-                    marker_from_board_transform(bp, mp) for bp, mp in samples
-                ]
-                marker_from_board = average_transforms(m_from_b_list)
-                print("Reference frame locked at marker 34.")
-                return marker_from_board
-            if key in (ord("n"), ord("N"), ord("q"), ord("Q")):
+
+                while True:
+                    cv2.imshow(window_name, frame)
+                    key = cv2.waitKey(1) & 0xFF
+                    if key in (ord("y"), ord("Y")):
+                        # Average the shared board->marker reference over captured samples.
+                        m_from_b_list = [
+                            marker_from_board_transform(bp, mp) for bp, mp in samples
+                        ]
+                        marker_from_board = average_transforms(m_from_b_list)
+                        print("Reference frame locked at marker 34.")
+                        return marker_from_board
+                    if key in (ord("n"), ord("N")):
+                        break
+            if key in (ord("q"), ord("Q")):
                 print(f"Skipped camera {serial} for reference.")
                 return None
     finally:
