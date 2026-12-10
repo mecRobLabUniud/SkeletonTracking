@@ -49,7 +49,7 @@ MARKER34_LENGTH_M = 0.143
 MIN_CHARUCO_CORNERS = 6
 
 # Rolling window of recent detections averaged before saving.
-MAX_SAMPLES = 30
+MAX_SAMPLES = 1
 
 
 def create_charuco_board():
@@ -320,20 +320,23 @@ def reference_session(serial, board_detector, marker34_detector, board):
                 status = "Show board + marker 34 together"
                 color = (0, 0, 255)    
 
-            # ── Build the 4x4 camera pose matrix ─────────────────────
-            axis = np.float32([[-0.01, -0.01, 0], [-0.01, 0.01, 0], [0.01, -0.01, 0], [0.01, 0.01, 0]]).reshape(-1, 3)
-            R_mat, _ = cv2.Rodrigues(marker_pose[0])
-            rotation_matrix = np.eye(4, dtype=np.float32)
-            rotation_matrix[:3, :3] = R_mat
-            rotation_matrix[:3, 3] = marker_pose[1].flatten()
-            rotation_matrix = np.linalg.inv(rotation_matrix)
+            try:
+                # ── Build the 4x4 camera pose matrix ─────────────────────
+                axis = np.float32([[-0.01, -0.01, 0], [-0.01, 0.01, 0], [0.01, -0.01, 0], [0.01, 0.01, 0]]).reshape(-1, 3)
+                R_mat, _ = cv2.Rodrigues(marker_pose[0])
+                rotation_matrix = np.eye(4, dtype=np.float32)
+                rotation_matrix[:3, :3] = R_mat
+                rotation_matrix[:3, 3] = marker_pose[1].flatten()
+                rotation_matrix = np.linalg.inv(rotation_matrix)
 
-            K, D = to_cv_camera(intrinsics, distortion)
-            imgpts, _ = cv2.projectPoints(axis, marker_pose[0], marker_pose[1], K, D)
+                K, D = to_cv_camera(intrinsics, distortion)
+                imgpts, _ = cv2.projectPoints(axis, marker_pose[0], marker_pose[1], K, D)
 
-            cv2.drawFrameAxes(frame, K, D, marker_pose[0], marker_pose[1], length=0.1)
-            relativePoint = (int(imgpts[0][0][0]), int(imgpts[0][0][1]))
-            cv2.circle(frame, relativePoint, 2, (255, 255, 0))
+                cv2.drawFrameAxes(frame, K, D, marker_pose[0], marker_pose[1], length=0.1)
+                relativePoint = (int(imgpts[0][0][0]), int(imgpts[0][0][1]))
+                cv2.circle(frame, relativePoint, 2, (255, 255, 0))
+            except:
+                pass
 
             cv2.putText(frame, status, (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
             cv2.imshow(window_name, frame)
@@ -346,9 +349,11 @@ def reference_session(serial, board_detector, marker34_detector, board):
                     key = cv2.waitKey(1) & 0xFF
                     if key in (ord("y"), ord("Y")):
                         # Average the shared board->marker reference over captured samples.
+                        print(f"samples = {len(samples)}")
                         m_from_b_list = [
                             marker_from_board_transform(bp, mp) for bp, mp in samples
                         ]
+                        print(f"m_from_b_list = {m_from_b_list}")
                         marker_from_board = average_transforms(m_from_b_list)
                         print("Reference frame locked at marker 34.")
                         return marker_from_board
@@ -361,7 +366,12 @@ def reference_session(serial, board_detector, marker34_detector, board):
         if pipeline_started:
             pipeline.stop()
         cv2.destroyAllWindows()
-
+"""
+board_pose = (array([[-0.83605371],
+       [-0.19845924],
+       [ 2.85377835]]), array([[-0.02219041],
+       [-0.45581102],
+       [ 3.10472971]]))"""
 
 def establish_reference(board_detector, marker34_detector, board, devices):
     """Phase 1: find one camera that sees board + marker 34 and lock the reference.

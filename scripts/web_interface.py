@@ -13,6 +13,7 @@ import webbrowser
 import threading
 import time
 import os
+import signal
 import numpy as np
 import sys
 from flask import Flask, render_template
@@ -28,7 +29,8 @@ app = Flask(__name__,
             template_folder='flask_utils', 
             static_folder='flask_utils', 
             static_url_path='')
-socketio = SocketIO(app, cors_allowed_origins="*")
+socketio = SocketIO(app, cors_allowed_origins="*", ping_interval=5,
+                    ping_timeout=5)
 dtrs = None
 dtrs_raw = None
 use_robot = False
@@ -218,6 +220,49 @@ def find_free_port(preferred, tries=50):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Notify the browser(s) before the server stops.  The frontend closes the tab
+# (or shows a "session ended" fallback when the browser blocks window.close).
+# ─────────────────────────────────────────────────────────────────────────────
+_shutdown_started = False
+_shutdown_lock = threading.Lock()
+
+
+def _request_shutdown(reason="stop"):
+    global _shutdown_started
+    with _shutdown_lock:
+        if _shutdown_started:
+            return
+        _shutdown_started = True
+
+    print(f"[web] shutting down ({reason})", flush=True)
+    try:
+        socketio.emit("server_shutdown", {"reason": reason})
+    except Exception as exc:
+        print(f"[web] could not notify browser: {exc}", flush=True)
+
+    # Give the event a moment to reach the clients before the socket closes.
+    # (The server itself is stopped by SystemExit in the signal handler below:
+    # Werkzeug >= 2.1 no longer exposes werkzeug.server.shutdown, which is what
+    # SocketIO.stop() relies on in threading mode.)
+    time.sleep(0.3)
+
+
+def _handle_signal(signum, frame):
+    # Emit from a helper thread (safe for socket code), wait for the event to
+    # flush, then leave the blocking serve_forever() loop in the main thread.
+    notifier = threading.Thread(target=_request_shutdown, args=("stop",),
+                                daemon=True)
+    notifier.start()
+    notifier.join(timeout=1.0)
+    raise SystemExit(0)
+
+
+def _open_browser(url):
+    if not _shutdown_started:
+        webbrowser.open_new(url)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Entry point: parse the arguments, set up the transmitters and start the
 # worker threads and the web server
 # ─────────────────────────────────────────────────────────────────────────────
@@ -269,18 +314,30 @@ def main():
         print(f"[web] Port {WEB_PORT} is busy on the host, using {port} instead")
     print(f"[web] Interface available at http://localhost:{port}/")
 
+    # ── Close the browser page cleanly when this process is stopped ─────────
+    signal.signal(signal.SIGINT, _handle_signal)
+    signal.signal(signal.SIGTERM, _handle_signal)
+
     # Open the browser shortly after the server starts (it may silently
-    # do nothing inside a container, hence the printed URL above)
-    threading.Timer(1.5, lambda: webbrowser.open_new(f"http://localhost:{port}/")).start()
+    # do nothing inside a container, hence the printed URL above).  Daemon
+    # so a stop during startup is not delayed by a pending timer.
+    browser_timer = threading.Timer(
+        1.5, lambda: _open_browser(f"http://localhost:{port}/"))
+    browser_timer.daemon = True
+    browser_timer.start()
 
     try:
-        # flask-socketio >= 5.5 refuses to serve with Werkzeug unless the
-        # caller explicitly opts in (stdin is not a TTY when launched by run.sh)
-        socketio.run(app, host="0.0.0.0", port=port, debug=False,
-                     allow_unsafe_werkzeug=True)
-    except TypeError:
-        # Older flask-socketio versions do not accept the flag
-        socketio.run(app, host="0.0.0.0", port=port, debug=False)
+        try:
+            # flask-socketio >= 5.5 refuses to serve with Werkzeug unless the
+            # caller explicitly opts in (stdin is not a TTY when launched by run.sh)
+            socketio.run(app, host="0.0.0.0", port=port, debug=False,
+                         allow_unsafe_werkzeug=True)
+        except TypeError:
+            # Older flask-socketio versions do not accept the flag
+            socketio.run(app, host="0.0.0.0", port=port, debug=False)
+    finally:
+        # Also covers an unexpected server exit (not just SIGINT/SIGTERM).
+        _request_shutdown("server stopped")
     
 
 if __name__ == "__main__":

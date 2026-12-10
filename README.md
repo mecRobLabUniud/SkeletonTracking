@@ -512,6 +512,7 @@ the shared frame. Print `scripts/charuco_board_A4.pdf` on A4 landscape at
 - **Robot mode requires a built binary**: `--robot`/`--traj` depend on `build/main_SSM` (or `build/main_SSMPFL` / `build/main_SSMPFLescape`, see `--core`); run the build steps first.
 - **Streaming from disk does not need cameras or RealSense** — only recorded test data.
 - **Fusion backend**: `data_merging.py` uses confidence-weighted robust fusion by default. Set `SKELETON_FUSION=kalman` to use the per-joint `KalmanFilter6D` alternative instead, e.g. `SKELETON_FUSION=kalman ./run.sh --stream --test 1 --gui`.
+- **Web UI shutdown**: stopping `web_interface.py` (SIGINT/SIGTERM) emits `server_shutdown` and the page tries to close itself; if the process dies abruptly the Socket.IO disconnect triggers the same path. Browsers only allow `window.close()` for tabs opened by a script, so an OS-opened tab usually falls back to a "Session ended" screen that must be closed manually.
 - **Ports are fixed** (6000–6015); do not run two senders on the same port at once (e.g. live recording and replaying simultaneously).
 - The ZMQ framework ensures topic/RX matching between sender and receiver via the `DataTransmitter` class; both Python and C++ implementations speak the same protocol.
 - `data_merging.py` and `stream_raw_skeletons.py` both output the same reshaped 21-point skeleton layout; the web frontend renders it in the shared 3D scene from the matching `MP_SKELETON` topology in `flask_utils/js/capsules.js`.
