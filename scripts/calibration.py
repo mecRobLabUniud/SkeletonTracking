@@ -49,7 +49,7 @@ MARKER34_LENGTH_M = 0.143
 MIN_CHARUCO_CORNERS = 6
 
 # Rolling window of recent detections averaged before saving.
-MAX_SAMPLES = 30
+MAX_SAMPLES = 5
 
 
 def create_charuco_board():
