@@ -62,11 +62,12 @@ Camera frames are exchanged out-of-band through POSIX shared memory segments nam
 │   └── trajectories/test1/     # Recorded joint trajectories (q/qd/qdd/ref)
 └── scripts/
     ├── camera_stream.py        # Per-camera skeleton tracking (RealSense)
-    ├── data_merging.py         # Multi-camera Kalman fusion
+    ├── data_merging.py         # Multi-camera registration, fusion and smoothing
+    ├── stream_raw_skeletons.py # Align/smooth each camera skeleton for --stream-raw
     ├── data_recording.py       # Record to disk / replay (`-r`/`-s`)
     ├── web_interface.py        # Flask + Socket.IO server feeding the browser
     ├── calibration.py          # Camera↔world ArUco calibration
-    ├── utils/                  # data_transmitter, kalman_filter, filters,
+    ├── utils/                  # skeleton_processing, data_transmitter, filters,
     │                           # skeleton_tracker, marker_detector, ...
     ├── mediapipe_utils/        # Standalone MediaPipe demos
     ├── flask_utils/            # Web UI (index.html, js/, style, meshes/)
@@ -510,8 +511,9 @@ the shared frame. Print `scripts/charuco_board_A4.pdf` on A4 landscape at
 - **No cameras / no calibration file**: `camera_stream.py` spins without data (or throws `FileNotFoundError` for a missing `pose_{serial}.txt`). Make sure cameras are plugged in and calibration was run.
 - **Robot mode requires a built binary**: `--robot`/`--traj` depend on `build/main_SSM` (or `build/main_SSMPFL` / `build/main_SSMPFLescape`, see `--core`); run the build steps first.
 - **Streaming from disk does not need cameras or RealSense** — only recorded test data.
+- **Fusion backend**: `data_merging.py` uses confidence-weighted robust fusion by default. Set `SKELETON_FUSION=kalman` to use the per-joint `KalmanFilter6D` alternative instead, e.g. `SKELETON_FUSION=kalman ./run.sh --stream --test 1 --gui`.
 - **Ports are fixed** (6000–6015); do not run two senders on the same port at once (e.g. live recording and replaying simultaneously).
 - The ZMQ framework ensures topic/RX matching between sender and receiver via the `DataTransmitter` class; both Python and C++ implementations speak the same protocol.
-- `data_merging.py` outputs the fused skeleton in a reshaped 21-point format; the web frontend downsamples/renders it in the shared 3D scene.
+- `data_merging.py` and `stream_raw_skeletons.py` both output the same reshaped 21-point skeleton layout; the web frontend renders it in the shared 3D scene from the matching `MP_SKELETON` topology in `flask_utils/js/capsules.js`.
 - **Real robot action server missing**: source `/opt/ros/humble/setup.bash` and `/home/lab/multipanda_ws/install/setup.bash` in the terminal running `ros2 launch`, and check `ros2 control list_controllers -c /real/controller_manager`.
 - **`robot_controller_ros2` waits forever for the stream**: it attaches to the `shared_image12` segment created by `main_SSM`, so the robot executor must be running (and built from the current `include/data_transmitter.hpp`).

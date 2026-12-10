@@ -120,10 +120,13 @@ def send_data():
                         continue
                     sk = []
                     for pnt in raw[0]:
-                        if pnt is None:
+                        if pnt is None or len(pnt) < 3:
                             sk.append([None, None, None])
                         else:
-                            sk.append([pnt[0], pnt[1], pnt[2]])
+                            sk.append([
+                                float(pnt[i]) if np.isfinite(pnt[i]) else None
+                                for i in range(3)
+                            ])
                     conf = raw[1] if len(raw) > 1 and raw[1] is not None else [1.0] * len(sk)
                     raw_skeletons.append({"x": [p[0] for p in sk], "y": [p[1] for p in sk], "z": [p[2] for p in sk], "confidence": conf})
                 except Exception as e:

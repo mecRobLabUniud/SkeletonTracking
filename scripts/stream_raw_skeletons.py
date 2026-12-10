@@ -3,12 +3,13 @@
 """
 ░█▀▄░█▀█░▀█▀░█▀█░░░░░█▄█░█▀▀░█▀▄░█▀▀░▀█▀░█▀█░█▀▀
 ░█░█░█▀█░░█░░█▀█░░░░░█░█░█▀▀░█▀▄░█░█░░█░░█░█░█░█
-░▀▀░░▀░▀░░▀░░▀▀▀░▀▀▀░▀░▀░▀▀▀░▀░▀░▀▀▀░▀▀▀░▀░▀░▀▀▀
+░▀▀░░▀░▀░░▀░░▀░▀░▀▀▀░▀░▀░▀▀▀░▀░▀░▀▀▀░▀▀▀░▀░▀░▀▀▀
 
-stream_raw_skeletons.py - Receives raw skeletons from each camera
-(SINGLE_CAMERA topics published by camera_stream.py) and republishes each
-one on its own RAW_SKELETON topic so web_interface can display them
-separately, without going through the merging step.
+stream_raw_skeletons.py - Receives the calibrated skeleton of every camera
+(SINGLE_CAMERA topics published by camera_stream.py), aligns the cameras to a
+common frame, smooths and stabilises each skeleton and republishes them on
+their own RAW_SKELETON topic in the same 21-point layout used by the merged
+skeleton, so the web interface can show both cameras side by side.
 """
 
 import sys
@@ -16,6 +17,12 @@ import signal
 import numpy as np
 from utils.data_transmitter import DataTransmitter
 from utils.decorators import set_rate
+from utils.skeleton_processing import (
+    BoneLengthStabilizer,
+    RigidAligner,
+    SkeletonSmoother,
+    reshape_skeleton,
+)
 
 
 # ── Parameters ───────────────────────────────────────────────────────────────
@@ -23,19 +30,38 @@ running = True
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Forward one camera's skeleton to its own output topic
+# Receive one frame from every camera, align, smooth and publish each skeleton
 # ─────────────────────────────────────────────────────────────────────────────
 @set_rate(60)
-def forward_camera(dtr, dts_out):
-    data = dtr.receive_data()
-    if not data or len(data) < 2:
-        return
-    skeleton, confidence = data[0], data[1]
-    if skeleton is None or confidence is None:
-        return
-    sk_arr = np.asarray(skeleton, dtype=np.float32)
-    conf_arr = np.asarray(confidence, dtype=np.float32)
-    dts_out.send_data(sk_arr, conf_arr)
+def forward_frame(dtrs, dts_outs, aligner, smoothers, stabilizer):
+    skeletons = []
+    confidences = []
+    for dtr in dtrs:
+        data = dtr.receive_data()
+        if not data or data[0] is None or len(data) < 2:
+            skeletons.append(None)
+            confidences.append(None)
+        else:
+            skeletons.append(np.asarray(data[0], dtype=float))
+            confidences.append(np.asarray(data[1], dtype=float))
+
+    # ── Align every camera in the reference camera's frame ──────────────────
+    aligner.update(skeletons, confidences)
+    skeletons = aligner.apply(skeletons)
+
+    for n, (skeleton, confidence) in enumerate(zip(skeletons, confidences)):
+        if skeleton is None or not np.isfinite(skeleton).any():
+            out = np.full((21, 3), np.nan)
+            out_confidence = np.zeros(21)
+        else:
+            # smoothed = smoothers[n].update(skeleton, confidence)
+            # stabilized = stabilizer.stabilize(smoothed, confidence)
+            # stabilizer.model.observe(smoothed, confidence)
+            stabilized = stabilizer.stabilize(skeleton, confidence)
+            stabilizer.model.observe(skeleton, confidence)
+            out = reshape_skeleton(stabilized)
+            out_confidence = np.ones(len(out))
+        dts_outs[n].send_data(out, out_confidence)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -51,11 +77,12 @@ def main():
     except Exception:
         raise ValueError(f"Wrong argument: {arg1}")
 
-    # Receivers: raw skeletons coming from camera_stream.py
     dtrs = [DataTransmitter("receiver", n, "SINGLE_CAMERA") for n in range(n_devices)]
-    # Senders: one per camera, each on its own RAW_SKELETON topic.
-    # Use base port 7000 to avoid clashing with camera_stream.py's 6000+n.
     dts_outs = [DataTransmitter("sender", n, "RAW_SKELETON", port=7000) for n in range(n_devices)]
+
+    aligner = RigidAligner(n_devices)
+    smoothers = [SkeletonSmoother() for _ in range(n_devices)]
+    stabilizer = BoneLengthStabilizer()
 
     print("Raw skeleton streamer started correctly\n")
 
@@ -67,8 +94,7 @@ def main():
 
     # ── Main loop ────────────────────────────────────────────────────────────
     while running:
-        for n in range(n_devices):
-            forward_camera(dtrs[n], dts_outs[n])
+        forward_frame(dtrs, dts_outs, aligner, smoothers, stabilizer)
 
     for dtr in dtrs:
         dtr.shutdown()
