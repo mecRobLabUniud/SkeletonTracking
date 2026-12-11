@@ -1,3 +1,12 @@
+/*
+░█░░░▀█▀░█▀▀░█▀▀░█▀▀░█░█░█▀▀░█░░░█▀▀
+░█░░░░█░░█▀▀░█▀▀░█░░░░█░░█░░░█░░░█▀▀
+░▀▀▀░▀▀▀░▀░░░▀▀▀░▀▀▀░░▀░░▀▀▀░▀▀▀░▀▀▀
+
+lifecycle.js - Closes the browser page when the web server stops or the
+connection is lost.
+*/
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Close the browser page when the web server stops.
 //
@@ -18,6 +27,9 @@ const DISCONNECT_GRACE_MS = 3000;
 let closeTimer = null;
 let closing = false;
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Close the page and show the session ended screen
+// ─────────────────────────────────────────────────────────────────────────────
 function sessionEnded(reason) {
     if (closing) return;
     closing = true;

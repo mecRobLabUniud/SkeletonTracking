@@ -1,3 +1,12 @@
+/*
+░█▀▀░█▀█░█▀█░█▀▀░█░█░█░░░█▀▀░█▀▀
+░█░░░█▀█░█▀▀░▀▀█░█░█░█░░░█▀▀░▀▀█
+░▀▀▀░▀░▀░▀░░░▀▀▀░▀▀▀░▀▀▀░▀▀▀░▀▀▀
+
+capsules.js - Renders the tracked human and robot capsules and updates the
+RULA score in the shared 3D scene.
+*/
+
 import * as THREE from 'three'
 import { scene } from './scene.js'
 
@@ -27,7 +36,6 @@ const r_sw_h = [
     0.1, 0.08, 0.05, 0.05
 ];
 const ROBOT_CONFIG = [[0, 1], [2, 3], [4, 5], [6, 7]];
-const rv = [0.085, 0.085, 0.06, 0.065];
 let rula_score = 0;
 let rula = true;
 const socket = io();
@@ -36,7 +44,6 @@ const socket = io();
 // 3-axis reference frame gizmos (one per calibrated camera pose)
 // ─────────────────────────────────────────────────────────────────────────────
 const AXIS_RADIUS = 0.004;
-const AXIS_LENGTH = 0.25;
 const AXIS_COLORS = [0xff0000, 0x00ff00, 0x0000ff]; // X = red, Y = green, Z = blue
 const MAX_GIZMOS = 8;
 let axisGizmos = []   // axisGizmos[g] = [xMesh, yMesh, zMesh]
@@ -117,6 +124,9 @@ function createCapsule(opacity = 0.5) {
 }
 
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Update one capsule between two points
+// ─────────────────────────────────────────────────────────────────────────────
 function updateCapsule(capsule, p1, p2, radius = 0.05, rula = false, opacity = 0.8, colorOverride = null) {
     const start = new THREE.Vector3(p1.x, p1.y, p1.z);
     const end   = new THREE.Vector3(p2.x, p2.y, p2.z);

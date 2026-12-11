@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 
 """
-ChArUco plus ArUco marker 34 calibration for one or more RealSense color cameras.
+░█▀▀░█▀█░█░░░▀█▀░█▀▄░█▀▄░█▀█░▀█▀░▀█▀░█▀█░█▀█
+░█░░░█▀█░█░░░░█░░█▀▄░█▀▄░█▀█░░█░░░█░░█░█░█░█
+░▀▀▀░▀░▀░▀▀▀░▀▀▀░▀▀░░▀░▀░▀░▀░░▀░░▀▀▀░▀▀▀░▀░▀
+
+calibration.py - ChArUco plus ArUco marker 34 calibration for one or more
+RealSense color cameras.
 
 Two-phase, board-centric calibration that is robust to distant (3-4 m) and
 oblique camera views:
@@ -60,6 +65,9 @@ MIN_CHARUCO_CORNERS = 6
 MAX_SAMPLES = 30
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Create the ChArUco board
+# ─────────────────────────────────────────────────────────────────────────────
 def create_charuco_board():
     """Create the ChArUco board used both for printing and pose estimation."""
     dictionary = aruco.getPredefinedDictionary(BOARD_DICTIONARY_ID)
@@ -72,6 +80,9 @@ def create_charuco_board():
     return dictionary, board
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Create the ArUco detector
+# ─────────────────────────────────────────────────────────────────────────────
 def create_aruco_detector(dictionary):
     """Configure detection for board/marker at the expected 3-4 m range.
 
@@ -99,11 +110,17 @@ def create_aruco_detector(dictionary):
     return aruco.ArucoDetector(dictionary, parameters)
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Convert millimetres to pixels
+# ─────────────────────────────────────────────────────────────────────────────
 def mm_to_pixels(size_mm, dpi=BOARD_PRINT_DPI):
     """Convert a physical length in millimetres to pixels at the given DPI."""
     return int(round(size_mm / 25.4 * dpi))
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Render the ChArUco board image
+# ─────────────────────────────────────────────────────────────────────────────
 def charuco_board_image(dpi=BOARD_PRINT_DPI):
     """Render the ChArUco board at its exact print size."""
     _, board = create_charuco_board()
@@ -113,6 +130,9 @@ def charuco_board_image(dpi=BOARD_PRINT_DPI):
     return board.generateImage((width_px, height_px), marginSize=0, borderBits=1)
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Render the marker 34 image
+# ─────────────────────────────────────────────────────────────────────────────
 def marker34_image(dpi=BOARD_PRINT_DPI):
     """Render marker 34 at its exact size, with a white quiet zone.
 
@@ -136,6 +156,9 @@ def marker34_image(dpi=BOARD_PRINT_DPI):
     return canvas
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Write a PNG image
+# ─────────────────────────────────────────────────────────────────────────────
 def _write_png(image, path):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     if not cv2.imwrite(path, image):
@@ -143,6 +166,9 @@ def _write_png(image, path):
     return path
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Write a PDF image
+# ─────────────────────────────────────────────────────────────────────────────
 def _write_pdf(image, path, dpi=BOARD_PRINT_DPI):
     """Write a lossless PDF whose page size equals the image at ``dpi``."""
     from PIL import Image  # imported lazily: only needed to print the boards
@@ -152,26 +178,41 @@ def _write_pdf(image, path, dpi=BOARD_PRINT_DPI):
     return path
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Save the ChArUco board PNG
+# ─────────────────────────────────────────────────────────────────────────────
 def save_board_image(path=BOARD_IMAGE_PATH, dpi=BOARD_PRINT_DPI):
     """Write a 1:1 PNG of the calibration board."""
     return _write_png(charuco_board_image(dpi), path)
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Save the ChArUco board PDF
+# ─────────────────────────────────────────────────────────────────────────────
 def save_board_pdf(path=BOARD_PDF_PATH, dpi=BOARD_PRINT_DPI):
     """Write a 1:1 PDF of the calibration board (print at 100%)."""
     return _write_pdf(charuco_board_image(dpi), path, dpi)
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Save the marker 34 PNG
+# ─────────────────────────────────────────────────────────────────────────────
 def save_marker_image(path=MARKER_IMAGE_PATH, dpi=BOARD_PRINT_DPI):
     """Write a 1:1 PNG of marker 34 with its white quiet zone."""
     return _write_png(marker34_image(dpi), path)
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Save the marker 34 PDF
+# ─────────────────────────────────────────────────────────────────────────────
 def save_marker_pdf(path=MARKER_PDF_PATH, dpi=BOARD_PRINT_DPI):
     """Write a 1:1 PDF of marker 34 (print at 100%)."""
     return _write_pdf(marker34_image(dpi), path, dpi)
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Convert a pose to a transform
+# ─────────────────────────────────────────────────────────────────────────────
 def pose_to_transform(rvec, tvec):
     transform = np.eye(4, dtype=np.float64)
     transform[:3, :3] = cv2.Rodrigues(rvec)[0]
@@ -179,6 +220,9 @@ def pose_to_transform(rvec, tvec):
     return transform
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Express a camera pose in the marker frame
+# ─────────────────────────────────────────────────────────────────────────────
 def camera_to_marker_transform(board_rvec, board_tvec, marker_rvec, marker_tvec):
     """Express the camera pose in marker 34's frame using the board as an anchor.
 
@@ -193,6 +237,9 @@ def camera_to_marker_transform(board_rvec, board_tvec, marker_rvec, marker_tvec)
     return marker_from_board @ board_from_camera
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Compute the board-to-marker transform
+# ─────────────────────────────────────────────────────────────────────────────
 def marker_from_board_transform(board_pose, marker_pose):
     """board->marker (marker frame origin) from a camera seeing both targets.
 
@@ -208,6 +255,9 @@ def marker_from_board_transform(board_pose, marker_pose):
     return marker_from_board
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Estimate the marker 34 pose
+# ─────────────────────────────────────────────────────────────────────────────
 def estimate_marker34_pose(gray, detector, camera_matrix, distortion):
     """Return marker 34's pose and corners when it appears in the frame."""
     marker_corners, marker_ids, _ = detector.detectMarkers(gray)
@@ -225,6 +275,9 @@ def estimate_marker34_pose(gray, detector, camera_matrix, distortion):
     return (rvecs[0], tvecs[0]), corners
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Estimate the ChArUco board pose
+# ─────────────────────────────────────────────────────────────────────────────
 def estimate_charuco_pose(gray, detector, board, camera_matrix, distortion):
     """Return the detected board pose and corners, or None if detection is weak."""
     marker_corners, marker_ids, _ = detector.detectMarkers(gray)
@@ -255,11 +308,17 @@ def estimate_charuco_pose(gray, detector, board, camera_matrix, distortion):
     return (rvec, tvec), marker_corners, charuco_corners, charuco_ids
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Write a transform to a file
+# ─────────────────────────────────────────────────────────────────────────────
 def write_rotation_matrix_to_file(path, matrix):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     np.savetxt(path, matrix, delimiter="\t")
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Average rigid transforms
+# ─────────────────────────────────────────────────────────────────────────────
 def average_transforms(samples):
     """Average several 4x4 rigid transforms.
 
@@ -288,6 +347,9 @@ def average_transforms(samples):
     return transform
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Convert intrinsics to OpenCV matrices
+# ─────────────────────────────────────────────────────────────────────────────
 def to_cv_camera(intrinsics, distortion=None):
     """Return (K, D) as NumPy arrays that OpenCV accepts."""
     if hasattr(intrinsics, "fx"):        # pyrealsense2.intrinsics
@@ -316,6 +378,9 @@ def to_cv_camera(intrinsics, distortion=None):
     return K, D
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Lock the shared reference frame
+# ─────────────────────────────────────────────────────────────────────────────
 def reference_session(serial, board_detector, marker34_detector, board):
     """Phase 1: lock the board->marker reference from any one camera.
 
@@ -430,6 +495,9 @@ def reference_session(serial, board_detector, marker34_detector, board):
         cv2.destroyAllWindows()
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Find a camera that can set the reference
+# ─────────────────────────────────────────────────────────────────────────────
 def establish_reference(board_detector, marker34_detector, board, devices):
     """Phase 1: find one camera that sees board + marker 34 and lock the reference.
 
@@ -446,6 +514,9 @@ def establish_reference(board_detector, marker34_detector, board, devices):
     return None
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Apply the final marker rotation
+# ─────────────────────────────────────────────────────────────────────────────
 def apply_final_rotation(M):
     R = Rotation.from_euler("xyz", MARKER_ROTATIONS, degrees=True).as_matrix()
 
@@ -456,6 +527,9 @@ def apply_final_rotation(M):
     
     return T @ M
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Calibrate one camera
+# ─────────────────────────────────────────────────────────────────────────────
 def calibrate_camera(serial, board_detector, marker34_detector, board, marker_from_board):
     """Phase 2: calibrate one camera against the ChArUco board only.
 
@@ -549,6 +623,9 @@ def calibrate_camera(serial, board_detector, marker34_detector, board, marker_fr
         cv2.destroyAllWindows()
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Run the calibration
+# ─────────────────────────────────────────────────────────────────────────────
 def main():
     board_path = save_board_pdf()
     marker_path = save_marker_pdf()

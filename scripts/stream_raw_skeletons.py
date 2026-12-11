@@ -84,6 +84,9 @@ def main():
 
     print("Raw skeleton streamer started correctly\n")
 
+    # ─────────────────────────────────────────────────────────────────────────
+    # Stop the streaming loop on a termination signal
+    # ─────────────────────────────────────────────────────────────────────────
     def signal_handler(sig, frame):
         global running
         running = False

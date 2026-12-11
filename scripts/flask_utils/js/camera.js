@@ -1,3 +1,11 @@
+/*
+░█▀▀░█▀█░█▄█░█▀▀░█▀▄░█▀█
+░█░░░█▀█░█░█░█▀▀░█▀▄░█▀█
+░▀▀▀░▀░▀░▀░▀░▀▀▀░▀░▀░▀░▀
+
+camera.js - Updates the per-camera image elements from the streamed frames.
+*/
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Parameters
 // ─────────────────────────────────────────────────────────────────────────────
@@ -12,18 +20,27 @@ function update_stream1() {
     });
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Stream camera 2 into its image element
+// ─────────────────────────────────────────────────────────────────────────────
 function update_stream2() {
     socket.on('update_stream2', function (data) {
         document.getElementById('image2').src = data.frame;
     });
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Stream camera 3 into its image element
+// ─────────────────────────────────────────────────────────────────────────────
 function update_stream3() {
     socket.on('update_stream3', function (data) {
         document.getElementById('image3').src = data.frame;
     });
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Stream camera 4 into its image element
+// ─────────────────────────────────────────────────────────────────────────────
 function update_stream4() {
     socket.on('update_stream4', function (data) {
         document.getElementById('image4').src = data.frame;

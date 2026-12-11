@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 #
-# Smoke-test all three robot control cores inside the container.
+# ░█░█░█▀▀░█▀▄░▀█▀░█▀▀░█░█░░░█▀▀░█▀█░█▀▄░█▀▀░█▀▀
+# ░▀▄▀░█▀▀░█▀▄░░█░░█▀▀░░█░░░░█░░░█░█░█▀▄░█▀▀░▀▀█
+# ░░▀░░▀▀▀░▀░▀░▀▀▀░▀░░░░▀░░░░▀▀▀░▀▀▀░▀░▀░▀▀▀░▀▀▀
+#
+# verify_cores.sh - Smoke-test all three robot control cores inside the
+# container.
 #
 # Usage (from the repository root, inside the container):
 #   ./docker/verify_cores.sh

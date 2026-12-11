@@ -105,13 +105,8 @@ class KalmanFilter6D:
     # ─────────────────────────────────────────────────────────────────────────
     def step(self, measurement, confidence):
         now = time.perf_counter()
-        # Keep one reference for every camera in this frame. All cameras are
-        # validated against the same previous-frame state, so the fusion of all
-        # skeletons happens in a single phase: no camera's update becomes the
-        # reference for the next camera.
-        reference_position = self.last_position
-        reference_time = self.last_time
-
+        # All cameras are validated against the same previous-frame state, so
+        # no camera's update becomes the reference for the next camera.
         self.predict()
         updated = False
         for meas, conf in zip(measurement, confidence):

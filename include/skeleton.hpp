@@ -1,4 +1,8 @@
 /*
+░█▀▀░█░█░█▀▀░█░░░█▀▀░▀█▀░█▀█░█▀█
+░▀▀█░█▀▄░█▀▀░█░░░█▀▀░░█░░█░█░█░█
+░▀▀▀░▀░▀░▀▀▀░▀▀▀░▀▀▀░░▀░░▀▀▀░▀░▀
+
 skeleton.hpp - Canonical skeleton point container shared by the tracking, safety
 and RULA code.
 */

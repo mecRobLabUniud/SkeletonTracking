@@ -71,6 +71,9 @@ def _mean_valid(points):
     return np.mean(points, axis=0)
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Reshape a 33-joint skeleton
+# ─────────────────────────────────────────────────────────────────────────────
 def reshape_skeleton(skeleton):
     """Return the 21-point display skeleton derived from 33 landmarks.
 

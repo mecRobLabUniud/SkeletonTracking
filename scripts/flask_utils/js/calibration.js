@@ -1,3 +1,12 @@
+/*
+░█▀▀░█▀█░█░░░▀█▀░█▀▄░█▀▄░█▀█░▀█▀░▀█▀░█▀█░█▀█
+░█░░░█▀█░█░░░░█░░█▀▄░█▀▄░█▀█░░█░░░█░░█░█░█░█
+░▀▀▀░▀░▀░▀▀▀░▀▀▀░▀▀░░▀░▀░▀░▀░░▀░░▀▀▀░▀▀▀░▀░▀
+
+calibration.js - Draws one axis triad and viewing cone per calibrated camera
+pose in the shared 3D scene.
+*/
+
 import * as THREE from 'three'
 import { scene } from './scene.js'
 
@@ -18,6 +27,9 @@ for (let s = 0; s < CALIB_MAX; s++) {
 }
 
 // Small axis triad (X=red, Y=green, Z=blue) at the camera origin
+// ─────────────────────────────────────────────────────────────────────────────
+// Build the camera axis triad
+// ─────────────────────────────────────────────────────────────────────────────
 function makeAxisTriad(length = CALIB_AXIS_LEN, radius = 0.003) {
     const group = new THREE.Group()
     const axes = [0xff0000, 0x00ff00, 0x0000ff]
@@ -38,6 +50,9 @@ function makeAxisTriad(length = CALIB_AXIS_LEN, radius = 0.003) {
 }
 
 // Viewing cone: points along the camera's optical axis (+Z in OpenCV)
+// ─────────────────────────────────────────────────────────────────────────────
+// Build the camera viewing cone
+// ─────────────────────────────────────────────────────────────────────────────
 function makeViewCone(length = CALIB_CONE_LEN, radius = CALIB_CONE_RAD) {
     const geo = new THREE.ConeGeometry(radius, length, 8)
     const mat = new THREE.MeshBasicMaterial({
@@ -53,6 +68,9 @@ function makeViewCone(length = CALIB_CONE_LEN, radius = CALIB_CONE_RAD) {
 }
 
 // Build one camera visualization: axis triad + cone + label pivot
+// ─────────────────────────────────────────────────────────────────────────────
+// Build one calibration camera marker
+// ─────────────────────────────────────────────────────────────────────────────
 function makeCalibCamera() {
     const group = new THREE.Group()
     const triad = makeAxisTriad()

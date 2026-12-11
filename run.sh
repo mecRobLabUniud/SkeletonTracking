@@ -1,4 +1,11 @@
 #!/bin/bash
+#
+# ░█▀▄░█░█░█▀█
+# ░█▀▄░█░█░█░█
+# ░▀░▀░▀▀▀░▀░▀
+#
+# run.sh - Launcher that wires the recording, merging, visualization and robot
+# processes together.
 
 set -euo pipefail
 

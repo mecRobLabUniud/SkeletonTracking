@@ -205,6 +205,9 @@ def index():
     return render_template("index.html")
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Find a free web port
+# ─────────────────────────────────────────────────────────────────────────────
 def find_free_port(preferred, tries=50):
     """First port >= preferred that can be bound on all interfaces.
     Tests with 0.0.0.0, exactly like the server, so a listener on
@@ -227,6 +230,9 @@ _shutdown_started = False
 _shutdown_lock = threading.Lock()
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Notify the browser and stop the server
+# ─────────────────────────────────────────────────────────────────────────────
 def _request_shutdown(reason="stop"):
     global _shutdown_started
     with _shutdown_lock:
@@ -247,6 +253,9 @@ def _request_shutdown(reason="stop"):
     time.sleep(0.3)
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Handle a termination signal
+# ─────────────────────────────────────────────────────────────────────────────
 def _handle_signal(signum, frame):
     # Emit from a helper thread (safe for socket code), wait for the event to
     # flush, then leave the blocking serve_forever() loop in the main thread.
@@ -257,6 +266,9 @@ def _handle_signal(signum, frame):
     raise SystemExit(0)
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Open the web interface
+# ─────────────────────────────────────────────────────────────────────────────
 def _open_browser(url):
     if not _shutdown_started:
         webbrowser.open_new(url)

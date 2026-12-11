@@ -1,3 +1,12 @@
+/*
+░█▀▀░█▀▀░█▀▀░█▀█░█▀▀
+░▀▀█░█░░░█▀▀░█░█░█▀▀
+░▀▀▀░▀▀▀░▀▀▀░▀░▀░▀▀▀
+
+scene.js - Builds the shared three.js scene, camera, renderer and orbit
+controls used by every visualization module.
+*/
+
 import * as THREE from 'three'
 import { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js'
 
@@ -24,6 +33,9 @@ export const renderer = new THREE.WebGLRenderer({ antialias:true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 app.appendChild(renderer.domElement);
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Resize the renderer and camera
+// ─────────────────────────────────────────────────────────────────────────────
 export function resize(){
   const w = app.clientWidth, h = app.clientHeight;
   renderer.setSize(w,h);
@@ -59,6 +71,9 @@ scene.add(worldAxes);
 let camDist = 2.5, camTheta = 0.2, camPhi = 1.4, camTarget = new THREE.Vector3(0,0.35,0);
 let dragging = false, panning = false, lastX=0, lastY=0;
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Position the orbit camera
+// ─────────────────────────────────────────────────────────────────────────────
 export function updateCamera(){
   const x = camDist * Math.sin(camPhi) * Math.cos(camTheta);
   const y = camDist * Math.sin(camPhi) * Math.sin(camTheta);

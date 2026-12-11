@@ -1,3 +1,12 @@
+/*
+░▀█▀░█▀▄░█▀█░▀▀█░█▀▄░█▀█░▀█▀░█▀█
+░░█░░█▀▄░█▀█░░░█░█░█░█▀█░░█░░█▀█
+░░▀░░▀░▀░▀░▀░▀▀░░▀▀░░▀░▀░░▀░░▀░▀
+
+trajdata.js - Draws the real and reference trajectories in the shared 3D
+scene.
+*/
+
 import * as THREE from 'three'
 import { scene } from './scene.js'
 
@@ -11,22 +20,6 @@ let traj_r = [];
 let curve_real = [];
 let curve_r = [];
 const traj_length = 50;
-const t_start = Date.now();
-
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Plot 3D point
-// ─────────────────────────────────────────────────────────────────────────────
-function createPoint(p, color) {
-    const point = new THREE.Vector3(p.x, p.y, p.z);
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute( 'position', new THREE.Float32BufferAttribute( point, 3 ) );
-    const material = new THREE.PointsMaterial( { color: color, size: 0.01, sizeAttenuation: true, transparent: true, opacity: 0.5 - 0.1*(t_start - Date.now()) } );
-    const points = new THREE.Points( geometry, material );
-    scene.add( points );
-
-    return points;
-}
 
 
 // ─────────────────────────────────────────────────────────────────────────────

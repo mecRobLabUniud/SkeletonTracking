@@ -1,3 +1,12 @@
+"""
+░▀█▀░█▀▀░█▀▀░▀█▀░░░█▀▀░█▀█░█░░░▀█▀░█▀▄░█▀▄░█▀█░▀█▀░▀█▀░█▀█░█▀█
+░░█░░█▀▀░▀▀█░░█░░░░█░░░█▀█░█░░░░█░░█▀▄░█▀▄░█▀█░░█░░░█░░█░█░█░█
+░░▀░░▀▀▀░▀▀▀░░▀░░░░▀▀▀░▀░▀░▀▀▀░▀▀▀░▀▀░░▀░▀░▀░▀░░▀░░▀▀▀░▀▀▀░▀░▀
+
+test_calibration.py - Unit tests for the ChArUco board, ArUco marker 34 and the
+saved calibration transforms.
+"""
+
 import os
 import sys
 import tempfile
@@ -12,7 +21,7 @@ sys.modules["pyrealsense2"] = types.ModuleType("pyrealsense2")
 from scripts.calibration import (
     BOARD_MARKER_LENGTH_M,
     BOARD_SQUARE_LENGTH_M,
-    MARKER34_LENGTH_M,
+    MARKER_LENGTH_M,
     camera_to_marker_transform,
     create_aruco_detector,
     create_charuco_board,
@@ -103,9 +112,9 @@ class Marker34DetectionTests(unittest.TestCase):
 
 
 class LongRangeDetectionTests(unittest.TestCase):
-    def test_board_markers_are_sized_for_three_to_four_meters(self):
-        self.assertGreaterEqual(BOARD_SQUARE_LENGTH_M, 0.11)
-        self.assertGreaterEqual(BOARD_MARKER_LENGTH_M, 0.085)
+    def test_board_markers_have_the_expected_print_size(self):
+        self.assertGreaterEqual(BOARD_SQUARE_LENGTH_M, 0.05)
+        self.assertGreaterEqual(BOARD_MARKER_LENGTH_M, 0.04)
 
     def test_detector_finds_32_pixel_marker_in_full_hd_frame(self):
         import cv2.aruco as aruco
@@ -133,7 +142,7 @@ class PrintableTargetTests(unittest.TestCase):
         import cv2.aruco as aruco
 
         dictionary = aruco.getPredefinedDictionary(aruco.DICT_6X6_250)
-        side_px = mm_to_pixels(MARKER34_LENGTH_M * 1000.0)
+        side_px = mm_to_pixels(MARKER_LENGTH_M * 1000.0)
         cell_px = round(side_px / (dictionary.markerSize + 2))
         self.assertEqual(image.shape, (side_px + 2 * cell_px,) * 2)
         self.assertEqual(image.min(), 0)

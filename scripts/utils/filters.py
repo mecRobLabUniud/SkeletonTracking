@@ -9,61 +9,28 @@ filters.py - One Euro filters smoothing the 3D keypoints and holding the last va
 """
 
 import time
-import math
+
 import numpy as np
 
+try:  # imported from scripts/ (normal entry points)
+    from utils.skeleton_processing import OneEuroFilter as _SharedOneEuroFilter
+except ImportError:  # imported as scripts.utils.filters (tests)
+    from .skeleton_processing import OneEuroFilter as _SharedOneEuroFilter
+
 
 # ─────────────────────────────────────────────────────────────────────────────
-# One Euro Filter for smoothing a 1D signal, adapted to 3D keypoints in
-# Keypoints3DSmoother
+# One Euro Filter for a 1D signal with explicit initial state, kept as a thin
+# adapter over the shared implementation in skeleton_processing
 # ─────────────────────────────────────────────────────────────────────────────
-class OneEuroFilter:
+class OneEuroFilter(_SharedOneEuroFilter):
     # ─────────────────────────────────────────────────────────────────────────
-    # Initialize the filter with its smoothing parameters
+    # Initialize the filter from the first sample and its timestamp
     # ─────────────────────────────────────────────────────────────────────────
     def __init__(self, t0, x0, dx0=0.0, min_cutoff=1.0, beta=0.0, d_cutoff=1.0):
-        self.min_cutoff = float(min_cutoff)
-        self.beta = float(beta)
-        self.d_cutoff = float(d_cutoff)
+        super().__init__(min_cutoff=min_cutoff, beta=beta, d_cutoff=d_cutoff)
         self.x_prev = float(x0)
         self.dx_prev = float(dx0)
         self.t_prev = float(t0)
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Compute the smoothing factor for a time step and cutoff frequency
-    # ─────────────────────────────────────────────────────────────────────────
-    def smoothing_factor(self, t_e, cutoff):
-        r = 2.0 * math.pi * cutoff * t_e
-        return r / (r + 1.0)
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Apply exponential smoothing between the new and previous values
-    # ─────────────────────────────────────────────────────────────────────────
-    def exponential_smoothing(self, alpha, x, x_prev):
-        return alpha * x + (1.0 - alpha) * x_prev
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # Update the filter with a new sample and return the smoothed value
-    # ─────────────────────────────────────────────────────────────────────────
-    def __call__(self, t, x):
-        # ── Time step ────────────────────────────────────────────────────────
-        t_e = t - self.t_prev
-        if t_e <= 0.0:
-            return self.x_prev
-        # ── Smoothed velocity estimate ───────────────────────────────────────
-        a_d = self.smoothing_factor(t_e, self.d_cutoff)
-        dx = (x - self.x_prev) / t_e
-        dx_hat = self.exponential_smoothing(a_d, dx, self.dx_prev)
-        # ── Cutoff adapted to the measured speed ─────────────────────────────
-        cutoff = self.min_cutoff + self.beta * abs(dx_hat)
-        # ── Filtered position ────────────────────────────────────────────────
-        a = self.smoothing_factor(t_e, cutoff)
-        x_hat = self.exponential_smoothing(a, x, self.x_prev)
-        # ── State update ─────────────────────────────────────────────────────
-        self.x_prev = x_hat
-        self.dx_prev = dx_hat
-        self.t_prev = t
-        return x_hat
 
 
 # ─────────────────────────────────────────────────────────────────────────────

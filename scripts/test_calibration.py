@@ -97,7 +97,7 @@ def main():
     if arg1 is None:
         raise ValueError("No argument provided. Enter the number of cameras")
     try:
-        n_devices = int(arg1)
+        int(arg1)
     except Exception:
         raise ValueError(f"Wrong argument: {arg1}")
 
@@ -108,6 +108,9 @@ def main():
     dts = DataTransmitter("sender", 10, "MERGED")
     print("Calibration test started correctly\n")
 
+    # ─────────────────────────────────────────────────────────────────────────
+    # Stop the publishing loop on a termination signal
+    # ─────────────────────────────────────────────────────────────────────────
     def signal_handler(sig, frame_):
         global running
         running = False

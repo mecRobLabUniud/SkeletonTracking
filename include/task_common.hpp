@@ -1,3 +1,12 @@
+/*
+░▀█▀░█▀█░█▀▀░█░█░░░█▀▀░█▀█░█▄█░█▄█░█▀█░█▀█
+░░█░░█▀█░▀▀█░█▀▄░░░█░░░█░█░█░█░█░█░█░█░█░█
+░░▀░░▀░▀░▀▀▀░▀░▀░░░▀▀▀░▀▀▀░▀░▀░▀░▀░▀▀▀░▀░▀
+
+task_common.hpp - Shared task parameters and helpers used by the three robot
+control cores.
+*/
+
 #pragma once
 
 #include <string>

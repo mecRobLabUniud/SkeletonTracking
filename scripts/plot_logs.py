@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """
-Plot all data inside /home/lab/SkeletonTracking/logs using matplotlib with a
-LaTeX interpreter, and save every figure as a PDF into
-/home/lab/SkeletonTracking/scripts/data.
+░█▀█░█░░░█▀█░▀█▀░░░█░░░█▀█░█▀▀░█▀▀
+░█▀▀░█░░░█░█░░█░░░░█░░░█░█░█░█░▀▀█
+░▀░░░▀▀▀░▀▀▀░░▀░░░░▀▀▀░▀▀▀░▀▀▀░▀▀▀
+
+plot_logs.py - Plot the logged task data with matplotlib and save every figure
+as a PDF.
 
 The log folder contains one sub-folder per task (e.g. SSMPFL, SSMPFLescape),
 each holding XML files produced by the C++ logger:
@@ -45,6 +48,9 @@ OUT_DIR = os.path.join(PROJECT_ROOT, "scripts", "data")
 # ---------------------------------------------------------------------------
 # XML parsing helpers
 # ---------------------------------------------------------------------------
+# ─────────────────────────────────────────────────────────────────────────────
+# Clean a numeric string
+# ─────────────────────────────────────────────────────────────────────────────
 def _clean_number(text):
     """Strip trailing apostrophes / whitespace and convert to float."""
     if text is None:
@@ -56,6 +62,9 @@ def _clean_number(text):
         return np.nan
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Recover the repository root
+# ─────────────────────────────────────────────────────────────────────────────
 def recover_root(path):
     """
     Parse an XML file even if it was truncated mid-write (missing closing
@@ -84,6 +93,9 @@ def recover_root(path):
         return None
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Parse a generic log XML
+# ─────────────────────────────────────────────────────────────────────────────
 def parse_generic_xml(path, value_tags):
     """
     Parse an XML file whose structure is::
@@ -137,6 +149,9 @@ def parse_generic_xml(path, value_tags):
     return t, values, all_ids
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Parse a distance log XML
+# ─────────────────────────────────────────────────────────────────────────────
 def parse_distance_xml(path):
     """
     Parse distance.xml::
@@ -188,12 +203,18 @@ def parse_distance_xml(path):
 # ---------------------------------------------------------------------------
 # Plotting
 # ---------------------------------------------------------------------------
+# ─────────────────────────────────────────────────────────────────────────────
+# Save a figure
+# ─────────────────────────────────────────────────────────────────────────────
 def save_fig(fig, out_path):
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     fig.savefig(out_path, bbox_inches="tight")
     plt.close(fig)
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Plot vectors against time
+# ─────────────────────────────────────────────────────────────────────────────
 def plot_vector_vs_time(t, values, labels, ylabel, title, out_path):
     """Multiple curves vs time on a single axis."""
     fig, ax = plt.subplots(figsize=(7, 4))
@@ -207,6 +228,9 @@ def plot_vector_vs_time(t, values, labels, ylabel, title, out_path):
     save_fig(fig, out_path)
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Plot subplots against time
+# ─────────────────────────────────────────────────────────────────────────────
 def plot_subplots_vs_time(t, values, labels, ylabel, title, out_path):
     """One subplot per curve vs time."""
     n = values.shape[1]
@@ -231,6 +255,9 @@ def plot_subplots_vs_time(t, values, labels, ylabel, title, out_path):
     save_fig(fig, out_path)
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Process one log folder
+# ─────────────────────────────────────────────────────────────────────────────
 def process_log_folder(folder_path, out_dir):
     """Plot every XML file inside one log sub-folder."""
     name = os.path.basename(folder_path)
@@ -392,6 +419,9 @@ def process_log_folder(folder_path, out_dir):
         save_fig(fig, os.path.join(out_dir, f"{name}_metrics.pdf"))
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Run the plotting script
+# ─────────────────────────────────────────────────────────────────────────────
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
 

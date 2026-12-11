@@ -1,3 +1,12 @@
+/*
+░█▀▄░█▀█░█▀▄░█▀█░▀█▀
+░█▀▄░█░█░█▀▄░█░█░░█░
+░▀░▀░▀▀▀░▀▀░░▀▀▀░░▀░
+
+robot.js - Loads the Panda robot mesh and animates it from the received joint
+state.
+*/
+
 import * as THREE from 'three'
 import { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js'
 import { scene, camera, renderer, resize , updateCamera} from './scene.js'
@@ -14,16 +23,6 @@ const DH = [
   { a:0,       alpha: Math.PI/2, d:0,     name:'J6', mesh:'link6' },
   { a:0.088,   alpha: Math.PI/2, d:0,     name:'J7', mesh:'link7' },
   { a:0,       alpha:0,          d:0.107, name:'Flange', fixed:true, mesh:null }
-];
-
-const LIMITS = [
-  [-2.8973, 2.8973],
-  [-1.7628, 1.7628],
-  [-2.8973, 2.8973],
-  [-3.0718, -0.0698],
-  [-2.8973, 2.8973],
-  [-0.0175, 3.7525],
-  [-2.8973, 2.8973]
 ];
 
 const READY_POSE = [0, -Math.PI/4, 0, -3*Math.PI/4, 0, Math.PI/2, Math.PI/4];
@@ -54,6 +53,9 @@ const loader = new ColladaLoader();
 const loaded = {};
 
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Load one robot mesh
+// ─────────────────────────────────────────────────────────────────────────────
 function loadOne(name){
   return new Promise((resolve, reject)=>{
     loader.load(
@@ -132,6 +134,9 @@ flangeHelper.visible = false;
 robotGroup.add(flangeHelper);
 
 /* ---------- forward kinematics ---------- */
+// ─────────────────────────────────────────────────────────────────────────────
+// Build a modified DH transform
+// ─────────────────────────────────────────────────────────────────────────────
 function dhMatrix(a, alpha, d, theta){
   const ca=Math.cos(alpha), sa=Math.sin(alpha);
   const ct=Math.cos(theta), st=Math.sin(theta);
@@ -146,6 +151,9 @@ function dhMatrix(a, alpha, d, theta){
   return m;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Update the robot forward kinematics
+// ─────────────────────────────────────────────────────────────────────────────
 function updateKinematics(){
   const baseRot = new THREE.Matrix4();
   let T = baseRot.clone();
@@ -202,6 +210,9 @@ function updateKinematics(){
 }
 
 /* ---------- render loop ---------- */
+// ─────────────────────────────────────────────────────────────────────────────
+// Run the render loop
+// ─────────────────────────────────────────────────────────────────────────────
 function animate(){
   requestAnimationFrame(animate);
   // if (spin){ camTheta += 0.003; updateCamera(); }
