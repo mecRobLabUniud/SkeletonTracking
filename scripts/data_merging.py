@@ -77,7 +77,7 @@ def merging(dtrs, dts):
     stabilized = stabilizer.stabilize(smoothed, fused_confidence)
 
     # ── Express the skeleton in the robot base frame ────────────────────────
-    stabilized = stabilized - np.asarray(robot_base_offset, dtype=float)
+    # stabilized = stabilized - np.asarray(robot_base_offset, dtype=float)
 
     reshaped_skeleton = reshape_skeleton(stabilized)
     merged_confidence = np.ones(len(reshaped_skeleton)).astype(np.float32)

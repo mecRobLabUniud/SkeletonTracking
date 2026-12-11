@@ -29,12 +29,17 @@ import cv2
 import cv2.aruco as aruco
 import numpy as np
 import pyrealsense2 as rs
+from scipy.spatial.transform import Rotation
 
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(SCRIPT_DIR, "..", "data")
 CALIBRATION_DIR = os.path.join(DATA_DIR, "calibration")
-BOARD_IMAGE_PATH = os.path.join(DATA_DIR, "ArUco", "charuco_board.png")
+ARUCO_DIR = os.path.join(DATA_DIR, "ArUco")
+BOARD_IMAGE_PATH = os.path.join(ARUCO_DIR, "charuco_board.png")
+BOARD_PDF_PATH = os.path.join(ARUCO_DIR, "charuco_board.pdf")
+MARKER_IMAGE_PATH = os.path.join(ARUCO_DIR, "marker_34.png")
+MARKER_PDF_PATH = os.path.join(ARUCO_DIR, "marker_34.pdf")
 
 BOARD_SQUARES_X = 7
 BOARD_SQUARES_Y = 5
@@ -43,13 +48,16 @@ BOARD_MARKER_LENGTH_M = 0.041
 BOARD_DICTIONARY_ID = aruco.DICT_5X5_100
 BOARD_PRINT_SIZE_MM = (378, 270)
 BOARD_PRINT_DPI = 300
-MARKER34_ID = 34
-MARKER34_DICTIONARY_ID = aruco.DICT_6X6_250
-MARKER34_LENGTH_M = 0.143
+MARKER_ID = 34
+MARKER_DICTIONARY_ID = aruco.DICT_6X6_250
+MARKER_LENGTH_M = 0.143
+MARKER_PANEL_HEIGHT_M = 0.2
+MARKER_OFFSETS = np.asarray([0.131, 0.0, -0.02], dtype=float)
+MARKER_ROTATIONS = np.asarray([0.0, 90.0, 0.0], dtype=float)
 MIN_CHARUCO_CORNERS = 6
 
 # Rolling window of recent detections averaged before saving.
-MAX_SAMPLES = 5
+MAX_SAMPLES = 30
 
 
 def create_charuco_board():
@@ -91,23 +99,77 @@ def create_aruco_detector(dictionary):
     return aruco.ArucoDetector(dictionary, parameters)
 
 
-def save_board_image(path=BOARD_IMAGE_PATH):
-    """Write a 300-DPI, 1:1 PNG of the calibration board."""
+def mm_to_pixels(size_mm, dpi=BOARD_PRINT_DPI):
+    """Convert a physical length in millimetres to pixels at the given DPI."""
+    return int(round(size_mm / 25.4 * dpi))
+
+
+def charuco_board_image(dpi=BOARD_PRINT_DPI):
+    """Render the ChArUco board at its exact print size."""
     _, board = create_charuco_board()
     width_px, height_px = (
-        round(size_mm / 25.4 * BOARD_PRINT_DPI)
-        for size_mm in BOARD_PRINT_SIZE_MM
+        mm_to_pixels(size_mm, dpi) for size_mm in BOARD_PRINT_SIZE_MM
     )
-    image = board.generateImage((width_px, height_px), marginSize=0, borderBits=1)
+    return board.generateImage((width_px, height_px), marginSize=0, borderBits=1)
+
+
+def marker34_image(dpi=BOARD_PRINT_DPI):
+    """Render marker 34 at its exact size, with a white quiet zone.
+
+    The generated marker side matches ``MARKER_LENGTH_M`` (the length that
+    ``estimatePoseSingleMarkers`` expects).  The surrounding white border is
+    the quiet zone needed for reliable printing/detection; it is not part of
+    the marker length.
+    """
+    dictionary = aruco.getPredefinedDictionary(MARKER_DICTIONARY_ID)
+    side_px = mm_to_pixels(MARKER_LENGTH_M * 1000.0, dpi)
+    marker = aruco.generateImageMarker(
+        dictionary, MARKER_ID, side_px, borderBits=1
+    )
+
+    # One marker cell of white on every side (the usual recommended margin).
+    cell_px = max(1, int(round(side_px / (dictionary.markerSize + 2))))
+    canvas = np.full(
+        (side_px + 2 * cell_px, side_px + 2 * cell_px), 255, dtype=np.uint8
+    )
+    canvas[cell_px:cell_px + side_px, cell_px:cell_px + side_px] = marker
+    return canvas
+
+
+def _write_png(image, path):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     if not cv2.imwrite(path, image):
-        raise OSError(f"Could not write ChArUco board image to {path}")
+        raise OSError(f"Could not write image to {path}")
     return path
 
 
-def save_marker_image(path=BOARD_IMAGE_PATH):
-    """Write a 300-DPI, 1:1 PNG of the marker 34."""
-    # return path
+def _write_pdf(image, path, dpi=BOARD_PRINT_DPI):
+    """Write a lossless PDF whose page size equals the image at ``dpi``."""
+    from PIL import Image  # imported lazily: only needed to print the boards
+
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    Image.fromarray(image).save(path, "PDF", resolution=float(dpi))
+    return path
+
+
+def save_board_image(path=BOARD_IMAGE_PATH, dpi=BOARD_PRINT_DPI):
+    """Write a 1:1 PNG of the calibration board."""
+    return _write_png(charuco_board_image(dpi), path)
+
+
+def save_board_pdf(path=BOARD_PDF_PATH, dpi=BOARD_PRINT_DPI):
+    """Write a 1:1 PDF of the calibration board (print at 100%)."""
+    return _write_pdf(charuco_board_image(dpi), path, dpi)
+
+
+def save_marker_image(path=MARKER_IMAGE_PATH, dpi=BOARD_PRINT_DPI):
+    """Write a 1:1 PNG of marker 34 with its white quiet zone."""
+    return _write_png(marker34_image(dpi), path)
+
+
+def save_marker_pdf(path=MARKER_PDF_PATH, dpi=BOARD_PRINT_DPI):
+    """Write a 1:1 PDF of marker 34 (print at 100%)."""
+    return _write_pdf(marker34_image(dpi), path, dpi)
 
 
 def pose_to_transform(rvec, tvec):
@@ -152,13 +214,13 @@ def estimate_marker34_pose(gray, detector, camera_matrix, distortion):
     if marker_ids is None:
         return None, []
 
-    matching_indices = np.flatnonzero(marker_ids.reshape(-1) == MARKER34_ID)
+    matching_indices = np.flatnonzero(marker_ids.reshape(-1) == MARKER_ID)
     if matching_indices.size == 0:
         return None, []
 
     corners = [marker_corners[int(matching_indices[0])]]
     rvecs, tvecs, _ = aruco.estimatePoseSingleMarkers(
-        corners, MARKER34_LENGTH_M, camera_matrix, distortion
+        corners, MARKER_LENGTH_M, camera_matrix, distortion
     )
     return (rvecs[0], tvecs[0]), corners
 
@@ -320,20 +382,23 @@ def reference_session(serial, board_detector, marker34_detector, board):
                 status = "Show board + marker 34 together"
                 color = (0, 0, 255)    
 
-            # ── Build the 4x4 camera pose matrix ─────────────────────
-            axis = np.float32([[-0.01, -0.01, 0], [-0.01, 0.01, 0], [0.01, -0.01, 0], [0.01, 0.01, 0]]).reshape(-1, 3)
-            R_mat, _ = cv2.Rodrigues(marker_pose[0])
-            rotation_matrix = np.eye(4, dtype=np.float32)
-            rotation_matrix[:3, :3] = R_mat
-            rotation_matrix[:3, 3] = marker_pose[1].flatten()
-            rotation_matrix = np.linalg.inv(rotation_matrix)
+            try:
+                # ── Build the 4x4 camera pose matrix ─────────────────────
+                axis = np.float32([[-0.01, -0.01, 0], [-0.01, 0.01, 0], [0.01, -0.01, 0], [0.01, 0.01, 0]]).reshape(-1, 3)
+                R_mat, _ = cv2.Rodrigues(marker_pose[0])
+                rotation_matrix = np.eye(4, dtype=np.float32)
+                rotation_matrix[:3, :3] = R_mat
+                rotation_matrix[:3, 3] = marker_pose[1].flatten()
+                rotation_matrix = np.linalg.inv(rotation_matrix)
 
-            K, D = to_cv_camera(intrinsics, distortion)
-            imgpts, _ = cv2.projectPoints(axis, marker_pose[0], marker_pose[1], K, D)
+                K, D = to_cv_camera(intrinsics, distortion)
+                imgpts, _ = cv2.projectPoints(axis, marker_pose[0], marker_pose[1], K, D)
 
-            cv2.drawFrameAxes(frame, K, D, marker_pose[0], marker_pose[1], length=0.1)
-            relativePoint = (int(imgpts[0][0][0]), int(imgpts[0][0][1]))
-            cv2.circle(frame, relativePoint, 2, (255, 255, 0))
+                cv2.drawFrameAxes(frame, K, D, marker_pose[0], marker_pose[1], length=0.1)
+                relativePoint = (int(imgpts[0][0][0]), int(imgpts[0][0][1]))
+                cv2.circle(frame, relativePoint, 2, (255, 255, 0))
+            except:
+                pass
 
             cv2.putText(frame, status, (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
             cv2.imshow(window_name, frame)
@@ -346,9 +411,11 @@ def reference_session(serial, board_detector, marker34_detector, board):
                     key = cv2.waitKey(1) & 0xFF
                     if key in (ord("y"), ord("Y")):
                         # Average the shared board->marker reference over captured samples.
+                        print(f"samples = {len(samples)}")
                         m_from_b_list = [
                             marker_from_board_transform(bp, mp) for bp, mp in samples
                         ]
+                        print(f"m_from_b_list = {m_from_b_list}")
                         marker_from_board = average_transforms(m_from_b_list)
                         print("Reference frame locked at marker 34.")
                         return marker_from_board
@@ -378,6 +445,16 @@ def establish_reference(board_detector, marker34_detector, board, devices):
             return marker_from_board
     return None
 
+
+def apply_final_rotation(M):
+    R = Rotation.from_euler("xyz", MARKER_ROTATIONS, degrees=True).as_matrix()
+
+    T = np.eye(4)
+    T[:3, :3] = R
+    T[:3, 3] = MARKER_OFFSETS
+    T[2, 3] += MARKER_PANEL_HEIGHT_M
+    
+    return T @ M
 
 def calibrate_camera(serial, board_detector, marker34_detector, board, marker_from_board):
     """Phase 2: calibrate one camera against the ChArUco board only.
@@ -457,7 +534,8 @@ def calibrate_camera(serial, board_detector, marker34_detector, board, marker_fr
                 avg_camera_from_board = average_transforms(samples)
                 # Build camera->marker = marker_from_board @ board->camera.
                 board_from_camera = np.linalg.inv(avg_camera_from_board)
-                matrix = marker_from_board @ board_from_camera
+                temp_matrix = marker_from_board @ board_from_camera
+                matrix = apply_final_rotation(temp_matrix)
                 save_path = os.path.join(CALIBRATION_DIR, f"pose_{serial}.txt")
                 write_rotation_matrix_to_file(save_path, matrix)
                 print(f"Saved camera-to-marker-34 transform: {save_path}")
@@ -472,8 +550,10 @@ def calibrate_camera(serial, board_detector, marker34_detector, board, marker_fr
 
 
 def main():
-    board_path = save_board_image()
+    board_path = save_board_pdf()
+    marker_path = save_marker_pdf()
     print(f"Printable ChArUco board: {board_path} (print at 100% scale)")
+    print(f"Printable marker {MARKER_ID}: {marker_path} (print at 100% scale)")
     print()
     print("Two-phase calibration:")
     print("  1) Reference frame: show board + marker 34 to ANY one camera and press Y")
@@ -490,7 +570,7 @@ def main():
 
     charuco_dictionary, board = create_charuco_board()
     board_detector = create_aruco_detector(charuco_dictionary)
-    marker34_dictionary = aruco.getPredefinedDictionary(MARKER34_DICTIONARY_ID)
+    marker34_dictionary = aruco.getPredefinedDictionary(MARKER_DICTIONARY_ID)
     marker34_detector = create_aruco_detector(marker34_dictionary)
 
     # Phase 1: establish the shared board->marker reference from one camera.

@@ -1,4 +1,6 @@
+import os
 import sys
+import tempfile
 import types
 import unittest
 
@@ -10,11 +12,16 @@ sys.modules["pyrealsense2"] = types.ModuleType("pyrealsense2")
 from scripts.calibration import (
     BOARD_MARKER_LENGTH_M,
     BOARD_SQUARE_LENGTH_M,
+    MARKER34_LENGTH_M,
     camera_to_marker_transform,
     create_aruco_detector,
     create_charuco_board,
     estimate_charuco_pose,
     estimate_marker34_pose,
+    marker34_image,
+    mm_to_pixels,
+    save_board_pdf,
+    save_marker_pdf,
 )
 
 
@@ -118,6 +125,41 @@ class LongRangeDetectionTests(unittest.TestCase):
 
         self.assertIsNotNone(pose)
         self.assertEqual(len(corners), 1)
+
+
+class PrintableTargetTests(unittest.TestCase):
+    def test_marker_34_has_its_physical_size(self):
+        image = marker34_image()
+        import cv2.aruco as aruco
+
+        dictionary = aruco.getPredefinedDictionary(aruco.DICT_6X6_250)
+        side_px = mm_to_pixels(MARKER34_LENGTH_M * 1000.0)
+        cell_px = round(side_px / (dictionary.markerSize + 2))
+        self.assertEqual(image.shape, (side_px + 2 * cell_px,) * 2)
+        self.assertEqual(image.min(), 0)
+        self.assertEqual(image.max(), 255)
+
+    def test_marker_34_image_is_detectable(self):
+        import cv2.aruco as aruco
+
+        dictionary = aruco.getPredefinedDictionary(aruco.DICT_6X6_250)
+        detector = aruco.ArucoDetector(dictionary, aruco.DetectorParameters())
+        _, ids, _ = detector.detectMarkers(marker34_image())
+        self.assertIsNotNone(ids)
+        self.assertIn(34, ids.reshape(-1).tolist())
+
+    def test_board_and_marker_pdfs_are_written(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            board_path = os.path.join(tmp, "charuco_board.pdf")
+            marker_path = os.path.join(tmp, "marker_34.pdf")
+            self.assertEqual(save_board_pdf(board_path), board_path)
+            self.assertEqual(save_marker_pdf(marker_path), marker_path)
+
+            for path in (board_path, marker_path):
+                with open(path, "rb") as handle:
+                    data = handle.read()
+                self.assertTrue(data.startswith(b"%PDF-"))
+                self.assertGreater(len(data), 1000)
 
 
 if __name__ == "__main__":
