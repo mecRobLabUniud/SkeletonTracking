@@ -57,8 +57,8 @@ MARKER_ID = 34
 MARKER_DICTIONARY_ID = aruco.DICT_6X6_250
 MARKER_LENGTH_M = 0.143
 MARKER_PANEL_HEIGHT_M = 0.2
-MARKER_OFFSETS = np.asarray([0.131, 0.0, -0.02], dtype=float)
-MARKER_ROTATIONS = np.asarray([0.0, 90.0, 0.0], dtype=float)
+MARKER_OFFSETS = np.asarray([0.218, 0.0, -0.02], dtype=float)
+MARKER_ROTATIONS = np.asarray([0.0, 90.0, -90.0], dtype=float)
 MIN_CHARUCO_CORNERS = 6
 
 # Rolling window of recent detections averaged before saving.
