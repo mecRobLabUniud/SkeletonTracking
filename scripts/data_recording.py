@@ -15,7 +15,6 @@ import cv2
 import os
 import json
 import signal
-import threading
 from utils.data_transmitter import DataTransmitter
 from utils.video_recorder import VideoRecorder
 from utils.decorators import set_rate
@@ -31,26 +30,43 @@ script_dir = os.path.dirname(os.path.abspath(__file__))
 data_dir = os.path.join(script_dir, "..", "data")
 os.makedirs(data_dir, exist_ok=True)
 t0 = time.time()
-cnt = 0
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Append one skeleton message and one video frame per camera to disk
+# Append the newest skeleton message and video frame of every camera to disk.
+# The sampler runs on a fixed 60 Hz clock: if a camera has not produced a new
+# sample yet (3 cameras are slower than 2), its last one is repeated so the
+# recording keeps a true 60 Hz timeline. Polling instead of blocking keeps all
+# cameras on the same row.
 # ─────────────────────────────────────────────────────────────────────────────
 @set_rate(60)
-def record_data(dtr, skeleton_data_writer, color_writer):
-    global cnt
-    cnt += 1
-    print(f"Started acquisition with camera {cnt}")
-    while running:
-        skeleton_data_packed = dtr.receive_packed_msg()
+def record_sample(dtrs, skeleton_data_writers, color_writers, last_packed):
+    for n, (dtr, skeleton_data_writer, color_writer) in enumerate(
+            zip(dtrs, skeleton_data_writers, color_writers)):
+        if dtr.socket.poll(0):
+            last_packed[n] = dtr.receive_packed_msg()
 
         with open(skeleton_data_writer, "a") as file:
-            file.write(f"{time.time()-t0}; {skeleton_data_packed}\n")
+            file.write(f"{time.time()-t0}; {last_packed[n]}\n")
 
         raw_frame = dtr.receive_raw_frames()
         color_writer.write(raw_frame)
-        
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Record every camera at 60 Hz until the recording is stopped
+# ─────────────────────────────────────────────────────────────────────────────
+def record_data(dtrs, skeleton_data_writers, color_writers):
+    last_packed = [None] * len(dtrs)
+    print("Started acquisition")
+    # ── Wait for the first pose of every camera, but keep checking `running`
+    # ── so Ctrl+C can still stop the recorder and finalize the video files
+    while running and any(packed is None for packed in last_packed):
+        for n, dtr in enumerate(dtrs):
+            if last_packed[n] is None and dtr.socket.poll(50):
+                last_packed[n] = dtr.receive_packed_msg()
+    while running:
+        record_sample(dtrs, skeleton_data_writers, color_writers, last_packed)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -128,15 +144,7 @@ def main():
         [open(skeleton_data_writer, "w") for skeleton_data_writer in skeleton_data_writers]
         color_writers = [VideoRecorder(os.path.join(media_test_dir, f"color_{n}.avi"), "XVID", 60, (848, 480), is_color=True) for n in range(n_devices)]
         print("Recording mode enabled. Press Ctrl+C to stop.")
-
-        record_threads = []
-        for dtr, skeleton_data_writer, color_writer in zip(dtrs, skeleton_data_writers, color_writers):
-            record_thread = threading.Thread(target=record_data, args=(dtr, skeleton_data_writer, color_writer))
-            record_thread.start()
-            record_threads.append(record_thread)
-
-        for record_thread in record_threads:
-            record_thread.join()
+        record_data(dtrs, skeleton_data_writers, color_writers)
 
         for dtr, color_writer in zip(dtrs, color_writers):
             dtr.shutdown()

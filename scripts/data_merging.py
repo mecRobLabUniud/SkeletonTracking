@@ -30,10 +30,8 @@ skel_len = 0
 aligner = None
 smoother = None
 stabilizer = None
-fusion_method = "kalman"
+fusion_method = "robust"
 kalman_fusion = None
-robot_base_offset = [-0.32, 0.0, 0.0]
-
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Compatibility alias: the compact skeleton layout moved to the processing
@@ -68,7 +66,7 @@ def merging(dtrs, dts):
     if fusion_method == "kalman":
         fused, fused_confidence = kalman_fusion.fuse(
             skeletons, confidences, timestamp=None)
-    else:
+    elif fusion_method == "robust":
         fused, fused_confidence = fuse_skeletons(skeletons, confidences)
 
     # ── Temporal smoothing and rigid bone-length projection ─────────────────
