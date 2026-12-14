@@ -159,8 +159,6 @@ def send_data():
              "x_robot": x_robot, "y_robot": y_robot, "z_robot": z_robot,
              "q_robot": q_robot, "radius": radius, "p_real": p_real, "p_r": p_r,
             "status": status}
-
-            print(msg)
         else:
             msg = {"x": x, "y": y, "z": z, "axes": axes, "calibration": calibration_poses, "raw_skeletons": raw_skeletons}
 

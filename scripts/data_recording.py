@@ -15,6 +15,7 @@ import cv2
 import os
 import json
 import signal
+import threading
 from utils.data_transmitter import DataTransmitter
 from utils.video_recorder import VideoRecorder
 from utils.decorators import set_rate
@@ -30,14 +31,18 @@ script_dir = os.path.dirname(os.path.abspath(__file__))
 data_dir = os.path.join(script_dir, "..", "data")
 os.makedirs(data_dir, exist_ok=True)
 t0 = time.time()
+cnt = 0
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Append one skeleton message and one video frame per camera to disk
 # ─────────────────────────────────────────────────────────────────────────────
 @set_rate(60)
-def record_data(dtrs, skeleton_data_writers, color_writers):
-    for dtr, skeleton_data_writer, color_writer in zip(dtrs, skeleton_data_writers, color_writers):
+def record_data(dtr, skeleton_data_writer, color_writer):
+    global cnt
+    cnt += 1
+    print(f"Started acquisition with camera {cnt}")
+    while running:
         skeleton_data_packed = dtr.receive_packed_msg()
 
         with open(skeleton_data_writer, "a") as file:
@@ -45,7 +50,7 @@ def record_data(dtrs, skeleton_data_writers, color_writers):
 
         raw_frame = dtr.receive_raw_frames()
         color_writer.write(raw_frame)
-        print("Acquiring...", end="\r")
+        
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -123,8 +128,16 @@ def main():
         [open(skeleton_data_writer, "w") for skeleton_data_writer in skeleton_data_writers]
         color_writers = [VideoRecorder(os.path.join(media_test_dir, f"color_{n}.avi"), "XVID", 60, (848, 480), is_color=True) for n in range(n_devices)]
         print("Recording mode enabled. Press Ctrl+C to stop.")
-        while running:
-            record_data(dtrs, skeleton_data_writers, color_writers)
+
+        record_threads = []
+        for dtr, skeleton_data_writer, color_writer in zip(dtrs, skeleton_data_writers, color_writers):
+            record_thread = threading.Thread(target=record_data, args=(dtr, skeleton_data_writer, color_writer))
+            record_thread.start()
+            record_threads.append(record_thread)
+
+        for record_thread in record_threads:
+            record_thread.join()
+
         for dtr, color_writer in zip(dtrs, color_writers):
             dtr.shutdown()
             color_writer.release()
