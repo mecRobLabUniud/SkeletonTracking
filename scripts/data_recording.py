@@ -39,7 +39,7 @@ t0 = time.time()
 # recording keeps a true 60 Hz timeline. Polling instead of blocking keeps all
 # cameras on the same row.
 # ─────────────────────────────────────────────────────────────────────────────
-@set_rate(60)
+@set_rate(30)
 def record_sample(dtrs, skeleton_data_writers, color_writers, last_packed):
     for n, (dtr, skeleton_data_writer, color_writer) in enumerate(
             zip(dtrs, skeleton_data_writers, color_writers)):
@@ -72,7 +72,7 @@ def record_data(dtrs, skeleton_data_writers, color_writers):
 # ─────────────────────────────────────────────────────────────────────────────
 # Replay recorded skeleton messages and video frames to the sockets
 # ─────────────────────────────────────────────────────────────────────────────
-@set_rate(60)
+@set_rate(30)
 def stream_data(dtss, skeleton_data_readers, color_readers):
     global stream_cnt, reset
     for dts, skeleton_data_reader, color_reader in zip(dtss, skeleton_data_readers, color_readers):
