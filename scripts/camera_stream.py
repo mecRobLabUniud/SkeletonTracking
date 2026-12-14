@@ -17,6 +17,8 @@ from utils.skeleton_tracker import SkeletonTracker
 from utils.data_transmitter import DataTransmitter
 from utils.decorators import set_rate
 
+import time
+
 logging.getLogger('ultralytics').setLevel(logging.ERROR)
 logging.getLogger('tensorrt').setLevel(logging.ERROR)
 
@@ -49,12 +51,22 @@ def transform_points(T, pts_skeleton):
 @set_rate(60)
 def tracking(dtss, trackers, rotation_matrices):    
     for n, (dts, tracker, rotation_matrix) in enumerate(zip(dtss, trackers, rotation_matrices)):
+        t0 = time.time()
         frame = tracker.read_frame()
-        skeleton, confidence = tracker.read_coords()   
+
+        t1 = time.time()
+        print(f"Camera {n}: Frame read in {t1-t0:.3f} seconds")
+        skeleton, confidence = tracker.read_coords()  
+
+        t2 = time.time() 
+        print(f"Camera {n}: Coords read in {t2-t1:.3f} seconds")
 
         # ── Write frame into shared memory ──────────────────────────────────
         if not frame is None:
             dts.send_frames(frame)
+
+            t3 = time.time() 
+            print(f"Camera {n}: Sends frames in {t3-t2:.3f} seconds")
         
         # ── Write skeleton data into the socket ─────────────────────────────
         if not skeleton is None and not confidence is None:
@@ -62,6 +74,10 @@ def tracking(dtss, trackers, rotation_matrices):
             confidence = confidence.astype(np.float32)
 
             dts.send_data(skeleton, confidence)
+
+            if not frame is None:
+                t4 = time.time() 
+                print(f"Camera {n}: Sends data in {t4-t3:.3f} seconds")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
