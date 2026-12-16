@@ -12,6 +12,7 @@ import os
 import sys
 import numpy as np
 from utils.data_transmitter import DataTransmitter
+import math
 from utils.decorators import set_rate
 from utils.skeleton_processing import (
     BoneLengthStabilizer,
@@ -32,6 +33,7 @@ smoother = None
 stabilizer = None
 fusion_method = "robust"
 kalman_fusion = None
+cnt = 0
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Compatibility alias: the compact skeleton layout moved to the processing
@@ -79,6 +81,12 @@ def merging(dtrs, dts):
 
     reshaped_skeleton = reshape_skeleton(stabilized)
     merged_confidence = np.ones(len(reshaped_skeleton)).astype(np.float32)
+
+    global cnt
+    reshaped_skeleton = np.full_like(reshaped_skeleton, np.nan, dtype=np.float32)
+    reshaped_skeleton[1] = [0.6, 0.6+math.cos(cnt)*0.2, 0.3]
+    reshaped_skeleton[3] = [0.6, 0.6+math.cos(cnt)*0.2, 0.4]
+    cnt += 0.1
 
     dts.send_data(reshaped_skeleton, merged_confidence)
 

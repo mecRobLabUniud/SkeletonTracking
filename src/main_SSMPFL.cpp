@@ -43,7 +43,7 @@ const double pause_after_collision = 0.5;
 constexpr int resume_score_target = 5;
 constexpr int resume_unsafe_penalty = 2;
 std::vector<double> rh = {{0.16, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.1, 0.1, 0.16, 0.15}};
-const double rv = 0.085;
+const double rv = 0.05;
 bool limited = false;
 bool do_once = true;
 
@@ -191,6 +191,8 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
     std::string last_status;
     int resume_score = 0;
     int i = 0;
+    std::chrono::steady_clock::time_point collision_time;
+    bool has_collided = false;
     std::vector<bool> exitflag_hist;
     while (true) {
         if (r >= static_cast<int>(nominal_traj.wp.size())) break;
@@ -251,6 +253,13 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         }
         else {
             resume_score = 0;
+        }
+        std::cout << "r = " << r << " - " << "limited = " << limited
+                  << " - " << "status = " << status << std::endl;
+        if (has_collided &&
+            std::chrono::steady_clock::now() - collision_time <
+                std::chrono::duration<double>(pause_after_collision)) {
+            status = "collision";
         }
 
         // ── Plays one waypoint at time ───────────────────────────────────────
@@ -343,6 +352,10 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             limited = false;
             if (limited) resume_score = 0;
         } 
+        else if (status == "collision" && (last_status == "running" || last_status == "limited")) {
+            collision_time = std::chrono::steady_clock::now();
+            has_collided = true;
+        } 
        
 
         auto gap = (real_traj.wp[i].q - nominal_traj.wp[r_idx].q).norm();
@@ -358,7 +371,6 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                 if (status != last_status) std::cout << "[STATE] running" << std::endl; 
 
                 waypoint = nominal_traj.wp[r_idx];
-                std::cout << "qd = " << waypoint.qd.transpose() << std::endl;
                 play_sample(waypoint, *closest, status);
                 ++i; ++r;
                 break;
@@ -367,7 +379,6 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                 if (status != last_status) std::cout << "[STATE] limited" << std::endl; 
 
                 waypoint = nominal_traj.wp[r];
-                std::cout << "qd = " << waypoint.qd.transpose() << std::endl;
                 play_sample(waypoint, *closest, status);
                 ++i; ++r;
                 break;

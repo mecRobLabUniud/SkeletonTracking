@@ -43,7 +43,7 @@ const double pause_after_collision = 0.5;
 constexpr int resume_score_target = 5;
 constexpr int resume_unsafe_penalty = 2;
 std::vector<double> rh = {{0.16, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.1, 0.1, 0.16, 0.15}};
-const double rv = 0.085;
+const double rv = 0.05;
 constexpr double GAP_THRESH = 0.03;
 bool limited = false;
 
