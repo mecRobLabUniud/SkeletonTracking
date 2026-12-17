@@ -254,8 +254,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         else {
             resume_score = 0;
         }
-        std::cout << "r = " << r << " - " << "limited = " << limited
-                  << " - " << "status = " << status << std::endl;
+
         if (has_collided &&
             std::chrono::steady_clock::now() - collision_time <
                 std::chrono::duration<double>(pause_after_collision)) {
@@ -356,14 +355,6 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             collision_time = std::chrono::steady_clock::now();
             has_collided = true;
         } 
-       
-
-        auto gap = (real_traj.wp[i].q - nominal_traj.wp[r_idx].q).norm();
-        
-        // std::cout << "r = " << r << " - " << "gap = " << gap 
-        // << " - " << "limited = " << limited 
-        // << " - " << "status = " << status << std::endl;
-
 
         // ── State machine ───────────────────────────────────────────────
         switch (status_code(status)) {
