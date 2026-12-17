@@ -86,7 +86,7 @@ def merging(dtrs, dts):
     reshaped_skeleton = np.full_like(reshaped_skeleton, np.nan, dtype=np.float32)
     reshaped_skeleton[1] = [0.6, 0.6+math.cos(cnt)*0.2, 0.3]
     reshaped_skeleton[3] = [0.6, 0.6+math.cos(cnt)*0.2, 0.4]
-    cnt += 0.1
+    cnt += 0.02
 
     dts.send_data(reshaped_skeleton, merged_confidence)
 

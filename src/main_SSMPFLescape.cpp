@@ -35,7 +35,7 @@ main_SSMPFLescape.cpp - SSM+PFL with escape main: solves the QP at each step to 
 
 
 // ── Parameters ──────────────────────────────────────────────────────────────
-const double stopping_time = 0.1;
+const double stopping_time = 0.3;
 const double velocity_PFL = 0.4;
 const double pause_after_collision = 0.5;
 // Resume hysteresis: a few safe samples outweigh occasional unsafe ones, so
@@ -119,8 +119,11 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
     // ── HR clearance calculation ─────────────────────────────────────────────────
     std::vector<double> HR_clearance(rh.size());
+    // std::transform(rh.begin(), rh.end(), HR_clearance.begin(),
+    //             [](double a) { return a + rv; });
     std::transform(rh.begin(), rh.end(), HR_clearance.begin(),
-                [](double a) { return a + rv; });
+                [](double a) { return 0.4; });
+    
 
 
     // ── Logging ──────────────────────────────────────────────────────────────────
@@ -241,19 +244,19 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         exitflag_hist.push_back(exitflag);
 
         const bool collision = closest &&
-                               closest->length <= HR_clearance[closest->ind_h];
+                               closest->length <= 0.1; // HR_clearance[closest->ind_h];
 
         const bool recent_safe = exitflag ||
                                  (exitflag_hist.size() >= 2 &&
                                   exitflag_hist[exitflag_hist.size() - 2]);
         std::string status = collision ? "collision"
-                                       : (recent_safe ? "running" : "limited");
+                                       : (recent_safe ? "running" : "running");
 
         if (limited && !collision) {
             resume_score += exitflag ? 1 : -resume_unsafe_penalty;
             resume_score = std::clamp(resume_score, -resume_score_target,
                                       resume_score_target);
-            status = (resume_score >= resume_score_target) ? "running" : "limited";
+            status = (resume_score >= resume_score_target) ? "running" : "running";
         }
         else {
             resume_score = 0;
@@ -364,10 +367,9 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         
         
         auto gap = (real_traj.wp[i].q - nominal_traj.wp[r_idx].q).norm();
+
         
-        // std::cout << "r = " << r << " - " << "gap = " << gap 
-        // << " - " << "limited = " << limited 
-        // << " - " << "status = " << status << std::endl;
+        std::cout << "r = " << r << " - " << "gap = " << gap << std::endl;
         
 
         // ── State machine ───────────────────────────────────────────────
@@ -375,11 +377,12 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             case 0:  {
                 if (status != last_status) std::cout << "[STATE] running" << std::endl; 
 
-                
-                std::cout << "qd = " << waypoint.qd.transpose() << std::endl;
-                // waypoint = {res.q_next, res.qd_next, res.qdd_next, res.p_next, res.pd_next, g_t_log};
+                                // waypoint = {res.q_next, res.qd_next, res.qdd_next, res.p_next, res.pd_next, g_t_log};
                 play_sample(waypoint, *closest, status);
-                ++i; ++r;
+                ++i; 
+                if (gap <= 0.2) {
+                    ++r;
+                }
 
                 break;
             }
@@ -388,7 +391,6 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
                 waypoint = nominal_traj.wp[r];
 
-                std::cout << "qd = " << waypoint.qd.transpose() << std::endl;
                 play_sample(waypoint, *closest, status);
                 ++i; ++r;
 

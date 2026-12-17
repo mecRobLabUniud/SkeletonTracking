@@ -269,7 +269,7 @@ case "$mode" in
         $data_recording "$n_devices" "-s" "$n_test" &
         $data_merging "$n_devices" &
         $rula_evaluation &
-        $exec_trajectory "4" "$dir" &
+        $exec_trajectory "1" "$dir" &
         if [ "$use_gui" = true ]; then
             $web_interface "$n_devices" "--robot"
         else

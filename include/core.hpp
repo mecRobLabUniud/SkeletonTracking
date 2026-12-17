@@ -48,9 +48,9 @@ const std::array<double, 14> R_SW_H    = {0.16, 0.06, 0.06, 0.06, 0.06, 0.1, 0.1
 const double T_REACTION      = 0.016;   // seconds
 const double CSI             = 0.0;    // Zd + Zr constant
 const double MAX_HUMAN_SPEED = 1.6;    // m/s
-const double Qpj = 50.0;
+const double Qpj = 70.0;
 const double Qpt = 1.0;
-const double Qv = 0.1;
+const double Qv = 0.08;
 // Penalty on |qdd - qdd_prev|^2. It damps bang-bang acceleration without
 // changing any QP constraint, so the PFL guarantees are preserved.
 const double Qacc = 0.02;

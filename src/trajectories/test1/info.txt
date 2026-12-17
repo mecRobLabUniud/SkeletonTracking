@@ -1,0 +1,10 @@
+@article{manzardo2025safe,
+  title={Safe and fluent industrial Human Robot Collaboration via combination of PFL, SSM and Escape Trajectories},
+  author={Manzardo, Matteo and Vidoni, Renato},
+  journal={IEEE Robotics and Automation Letters},
+  volume={10},
+  number={6},
+  pages={6480--6487},
+  year={2025},
+  publisher={IEEE}
+}
