@@ -46,6 +46,8 @@ bool SSMPFLescape(const RobotModel& robot,
                         const std::vector<Eigen::Vector3d>& vo_vec,
                         const std::vector<double>& delta_vec) {
     const int n = 7;
+    const double pred_factor = 2.0; // fraction of dt to predict the obstacle motion
+    const float gain_factor = 10.0;
     double dt2 = dt * dt;
     double dt4 = dt2 * dt2;
 
@@ -66,10 +68,10 @@ bool SSMPFLescape(const RobotModel& robot,
     // ── Objective: joint-space and task-space tracking ──────────────────────
     Eigen::MatrixXd weight_matrix = Eigen::MatrixXd::Zero(7, 7);
     weight_matrix(0, 0) = 1.5;
-    weight_matrix(1, 1) = 3.0;
-    weight_matrix(2, 2) = 3.0;
-    weight_matrix(3, 3) = 1.75;
-    weight_matrix(4, 4) = 1.75;
+    weight_matrix(1, 1) = 0.5;
+    weight_matrix(2, 2) = 2.0;
+    weight_matrix(3, 3) = 0.5;
+    weight_matrix(4, 4) = 2.0;
     weight_matrix(5, 5) = 1.0;
     weight_matrix(6, 6) = 1.0;
 
@@ -114,14 +116,14 @@ bool SSMPFLescape(const RobotModel& robot,
 
     int row = 0;
     for (int j = 0; j < ro_vec.size(); j++) {
-        const Eigen::Vector3d ro = ro_vec[j] + vo_vec[j] * dt;   // per-obstacle prediction
+        const Eigen::Vector3d ro = ro_vec[j] + vo_vec[j] * (pred_factor * dt);   // per-obstacle prediction
         double delta = delta_vec[j];
         const double d2 = delta * delta;
 
         for (int k = 0; k < 5; ++k) {        // segment (link k, link k+1)
             const int a = k, c = k + 1;
             const double s    = minsSSM(r[a], r[c], ro, delta);
-            const double base = 10.0 / stopping_time * (s * s - d2 / 4.0);
+            const double base = gain_factor / stopping_time * (s * s - d2 / 4.0);
 
             // row for endpoint a
             Eigen::RowVectorXd Aa = (ro - r[a]).transpose() * J[a];
