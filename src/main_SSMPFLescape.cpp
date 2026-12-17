@@ -122,7 +122,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
     // std::transform(rh.begin(), rh.end(), HR_clearance.begin(),
     //             [](double a) { return a + rv; });
     std::transform(rh.begin(), rh.end(), HR_clearance.begin(),
-                [](double a) { return 0.4; });
+                [](double a) { return 0.25; });
     
 
 
@@ -237,7 +237,8 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         // ── Core SSM, PFL and escape trajectory computation ──────────────────────────
         std::optional<DistanceResult> closest = human_to_robot_distance(skeleton, robot, real_traj.wp[i].q);
 
-        bool exitflag = SSMPFLescape(robot, dt, stopping_time, waypoint, real_traj.wp[i],
+        float slowdown_time = 0.3;
+        bool exitflag = SSMPFLescape(robot, dt, slowdown_time, waypoint, real_traj.wp[i],
                                 nominal_traj.wp[r_idx], ro_vec, vo_vec, delta_vec);
         waypoint.timestamp = g_t_log;
 
@@ -250,13 +251,13 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                                  (exitflag_hist.size() >= 2 &&
                                   exitflag_hist[exitflag_hist.size() - 2]);
         std::string status = collision ? "collision"
-                                       : (recent_safe ? "running" : "running");
+                                       : (recent_safe ? "running" : "limited");
 
         if (limited && !collision) {
             resume_score += exitflag ? 1 : -resume_unsafe_penalty;
             resume_score = std::clamp(resume_score, -resume_score_target,
                                       resume_score_target);
-            status = (resume_score >= resume_score_target) ? "running" : "running";
+            status = (resume_score >= resume_score_target) ? "running" : "limited";
         }
         else {
             resume_score = 0;
@@ -379,8 +380,8 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
                                 // waypoint = {res.q_next, res.qd_next, res.qdd_next, res.p_next, res.pd_next, g_t_log};
                 play_sample(waypoint, *closest, status);
-                ++i; 
-                if (gap <= 0.2) {
+                ++i;
+                if (gap <= 0.1) {
                     ++r;
                 }
 

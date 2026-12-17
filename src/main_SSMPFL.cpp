@@ -35,7 +35,7 @@ main_SSMPFL.cpp - SSM+PFL simulation main: replays a nominal trajectory and veri
 
 
 // ── Parameters ──────────────────────────────────────────────────────────────
-const double stopping_time = 0.1;
+const double stopping_time = 0.3;
 const double velocity_PFL = 0.4;
 const double pause_after_collision = 0.5;
 // Resume hysteresis: a few safe samples outweigh occasional unsafe ones, so
@@ -117,8 +117,10 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
     // ── HR clearance calculation ─────────────────────────────────────────────────
     std::vector<double> HR_clearance(rh.size());
+    // std::transform(rh.begin(), rh.end(), HR_clearance.begin(),
+    //             [](double a) { return a + rv; });
     std::transform(rh.begin(), rh.end(), HR_clearance.begin(),
-                [](double a) { return a + rv; });
+                [](double a) { return 0.25; });
 
 
     // ── Logging ──────────────────────────────────────────────────────────────────
@@ -231,13 +233,14 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         // ── Core SSM and PFL computation ─────────────────────────────────────────────
         std::optional<DistanceResult> closest = human_to_robot_distance(skeleton, robot, real_traj.wp[i].q);
 
-        bool exitflag = SSMPFL(robot, dt, stopping_time, nominal_traj.wp[r_idx],
+        float slowdown_time = 0.3;
+        bool exitflag = SSMPFL(robot, dt, slowdown_time, nominal_traj.wp[r_idx],
                                     ro_vec, vo_vec, delta_vec);
 
         exitflag_hist.push_back(exitflag);
 
         const bool collision = closest &&
-                               closest->length <= HR_clearance[closest->ind_h];
+                               closest->length <= 0.1; // HR_clearance[closest->ind_h];
 
         const bool recent_safe = exitflag ||
                                  (exitflag_hist.size() >= 2 &&
