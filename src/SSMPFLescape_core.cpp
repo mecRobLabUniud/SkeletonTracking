@@ -7,6 +7,7 @@ SSMPFLescape_core.cpp - SSM+PFL with escape: solves the QP that steers the
 robot away from the human while satisfying joint-limit and safety constraints.
 */
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -18,6 +19,19 @@ robot away from the human while satisfying joint-limit and safety constraints.
 
 // ── Joint-limit instance for this solver ────────────────────────────────────
 static const KinematicsLimits k_limits;
+
+// ── Proactive escape parameters ─────────────────────────────────────────────
+// The escape term starts acting when a link gets closer than the SSM safety
+// envelope plus k_escape_margin. This makes the robot deviate from the nominal
+// trajectory while it is still "running", before the hard SSM/PFL constraints
+// become active and force the limited status.
+namespace {
+constexpr double k_escape_margin    = 0.35;   // m of extra clearance to keep
+constexpr double k_escape_stiffness = 15.0;   // 1/s^2, push per metre of intrusion
+constexpr double k_escape_damping   = 12.0;   // 1/s, damping of approach speed
+constexpr double k_escape_max_accel = 8.0;    // m/s^2, cap on escape acceleration
+constexpr double k_escape_weight    = 2.0e-3; // QP weight of the escape task
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SSM plus PFL plus escape
@@ -136,6 +150,56 @@ bool SSMPFLescape(const RobotModel& robot,
             ++row;
         }
     }
+/*
+    // ── Proactive obstacle escape in the QP objective ───────────────────────
+    // The SSM/PFL constraints above only become active when the human is
+    // already inside the safety envelope, which leaves very little room to
+    // react. Add a repulsive task-space acceleration cost for every robot
+    // link/obstacle pair that is inside an extended safety margin, so the
+    // optimizer starts steering the robot away while it can still follow the
+    // nominal path at full speed. The repulsion is a soft objective term, so
+    // it never makes the hard safety constraints infeasible; they still take
+    // precedence whenever they become active.
+    if (N > 0) {
+        for (int j = 0; j < N; ++j) {
+            const Eigen::Vector3d ro = ro_vec[j] + vo_vec[j] * dt;
+            // The SSM condition s^2 >= delta^2/4 with s = d - delta/2 is
+            // equivalent to keeping a minimum distance delta from the link.
+            const double safety_radius = std::max(delta_vec[j], 0.0);
+
+            for (int k = 0; k < 6; ++k) {
+                // Link position and velocity after one nominal integration
+                // step, i.e. before applying the QP acceleration.
+                const Eigen::Vector3d r_next0 = r[k] + dt * J[k] * qdot_t;
+                const Eigen::Vector3d rel = r_next0 - ro;
+                const double dist = rel.norm();
+                if (dist < 1e-8) continue;
+
+                const double clearance = dist - safety_radius;
+                const double intrusion = k_escape_margin - clearance;
+                if (intrusion <= 0.0) continue;
+
+                // Unit vector pointing from the obstacle towards the link.
+                const Eigen::Vector3d n = rel / dist;
+
+                // Relative normal velocity: negative means the link is moving
+                // towards the obstacle.
+                const double v_rel_n =
+                    n.dot(J[k] * qdot_t - vo_vec[j]);
+
+                double a_escape = k_escape_stiffness * intrusion
+                                - k_escape_damping * v_rel_n;
+                a_escape = std::clamp(a_escape, 0.0, k_escape_max_accel);
+
+                const Eigen::Vector3d a_des = a_escape * n;
+                const Eigen::Vector3d mismatch = Jd[k] * qdot_t - a_des;
+
+                // 0.5 * w * || J qdd + mismatch ||^2
+                H.noalias() += k_escape_weight * (J[k].transpose() * J[k]);
+                f.noalias() += k_escape_weight * (J[k].transpose() * mismatch);
+            }
+        }
+    }*/
 
     // ── QP setup and solve ──────────────────────────────────────────────────
     int nV = H.rows();
