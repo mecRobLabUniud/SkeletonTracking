@@ -46,8 +46,7 @@ bool SSMPFLescape(const RobotModel& robot,
                         const std::vector<Eigen::Vector3d>& vo_vec,
                         const std::vector<double>& delta_vec) {
     const int n = 7;
-    const double pred_factor = 2.0; // fraction of dt to predict the obstacle motion
-    const float gain_factor = 10.0;
+    const float gain_factor = 1.0;
     double dt2 = dt * dt;
     double dt4 = dt2 * dt2;
 
@@ -116,7 +115,7 @@ bool SSMPFLescape(const RobotModel& robot,
 
     int row = 0;
     for (int j = 0; j < ro_vec.size(); j++) {
-        const Eigen::Vector3d ro = ro_vec[j] + vo_vec[j] * (pred_factor * dt);   // per-obstacle prediction
+        const Eigen::Vector3d ro = ro_vec[j] + vo_vec[j] * dt;   // per-obstacle prediction
         double delta = delta_vec[j];
         const double d2 = delta * delta;
 

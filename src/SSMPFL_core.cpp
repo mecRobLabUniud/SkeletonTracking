@@ -28,6 +28,7 @@ bool SSMPFL(const RobotModel& robot,
                     const std::vector<Eigen::Vector3d>& vo_vec,
                     const std::vector<double>& delta_vec) {
     const int n = 7;
+    const float gain_factor = 1.0;
     double dt2 = dt * dt;
 
     const Eigen::VectorXd& q_t     = wp_ref.q;
@@ -78,7 +79,7 @@ bool SSMPFL(const RobotModel& robot,
         for (int k = 0; k < 5; ++k) {        // segment (link k, link k+1)
             const int a = k, c = k + 1;
             const double s    = minsSSM(r[a], r[c], ro, delta);
-            const double base = 10.0 / stopping_time * (s * s - d2 / 4.0);
+            const double base = gain_factor / stopping_time * (s * s - d2 / 4.0);
 
             // row for endpoint a
             Eigen::RowVectorXd Aa = (ro - r[a]).transpose() * J[a];

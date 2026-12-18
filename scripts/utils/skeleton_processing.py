@@ -30,11 +30,9 @@ NUM_DISPLAY_JOINTS = 21    # compact layout rendered by the web interface
 # must stay in sync with MP_SKELETON in scripts/flask_utils/js/capsules.js.
 DISPLAY_BONES = [
     (0, 9),                                  # head -> upper torso
-    (9, 1), (9, 2),                          # upper torso -> shoulders
     (1, 3), (3, 5), (5, 7),                  # left arm
     (2, 4), (4, 6), (6, 8),                  # right arm
     (9, 10),                                 # upper -> lower torso
-    (10, 11), (10, 12),                      # lower torso -> hips
     (11, 13), (13, 15), (15, 17), (17, 19),  # left leg
     (12, 14), (14, 16), (16, 18), (18, 20),  # right leg
 ]
