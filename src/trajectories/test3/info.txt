@@ -1,0 +1,10 @@
+@article{scalera2024experimental,
+  title={An experimental evaluation of robot-stopping approaches for improving fluency in collaborative robotics},
+  author={Scalera, Lorenzo and Lozer, Federico and Giusti, Andrea and Gasparetto, Alessandro},
+  journal={Robotica},
+  volume={42},
+  number={5},
+  pages={1386--1402},
+  year={2024},
+  publisher={Cambridge University Press}
+}

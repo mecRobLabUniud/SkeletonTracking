@@ -46,6 +46,7 @@ bool SSMPFLescape(const RobotModel& robot,
                         const std::vector<Eigen::Vector3d>& vo_vec,
                         const std::vector<double>& delta_vec) {
     const int n = 7;
+    const float gain_factor = 1.0;
     double dt2 = dt * dt;
     double dt4 = dt2 * dt2;
 
@@ -66,12 +67,12 @@ bool SSMPFLescape(const RobotModel& robot,
     // ── Objective: joint-space and task-space tracking ──────────────────────
     Eigen::MatrixXd weight_matrix = Eigen::MatrixXd::Zero(7, 7);
     weight_matrix(0, 0) = 1.5;
-    weight_matrix(1, 1) = 3.0;
-    weight_matrix(2, 2) = 3.0;
-    weight_matrix(3, 3) = 1.75;
-    weight_matrix(4, 4) = 1.75;
+    weight_matrix(1, 1) = 0.5;
+    weight_matrix(2, 2) = 2.0;
+    weight_matrix(3, 3) = 0.5;
+    weight_matrix(4, 4) = 2.0;
     weight_matrix(5, 5) = 1.0;
-    weight_matrix(6, 6) = 0.1;
+    weight_matrix(6, 6) = 1.0;
 
     Eigen::MatrixXd Hq = dt4/4.0*weight_matrix;
     Eigen::MatrixXd Hx = dt4/2.0*J_t.transpose()*J_t;
@@ -83,17 +84,6 @@ bool SSMPFLescape(const RobotModel& robot,
 
     Eigen::MatrixXd H = Qpj*Hq + Qpt*Hx + Qv*Hv;
     Eigen::VectorXd f = Qpj*fq + Qpt*fx + Qv*fv;
-
-    // // Jerk damping: stay close to the acceleration already commanded. This is
-    // // part of the QP objective, so every safety constraint still applies to
-    // // the acceleration that is finally executed.
-    // Eigen::VectorXd qdd_prev_c = qdd_prev;
-    // if (qdd_prev_c.size() != n) qdd_prev_c = Eigen::VectorXd::Zero(n);
-    // const Eigen::VectorXd qddmin_lim = k_limits.qdd_limits.transpose().col(0);
-    // const Eigen::VectorXd qddmax_lim = k_limits.qdd_limits.transpose().col(1);
-    // qdd_prev_c = qdd_prev_c.cwiseMax(qddmin_lim).cwiseMin(qddmax_lim);
-    // H += Qacc * Eigen::MatrixXd::Identity(n, n);
-    // f -= Qacc * qdd_prev_c;
 
     // ── Kinematic and dynamic bounds ────────────────────────────────────────
     Eigen::VectorXd qmin = (k_limits.q_limits.transpose().col(0) - q_t - dt * qdot_t) * 2.0 / dt2;
@@ -132,7 +122,7 @@ bool SSMPFLescape(const RobotModel& robot,
         for (int k = 0; k < 5; ++k) {        // segment (link k, link k+1)
             const int a = k, c = k + 1;
             const double s    = minsSSM(r[a], r[c], ro, delta);
-            const double base = 10.0 / stopping_time * (s * s - d2 / 4.0);
+            const double base = gain_factor / stopping_time * (s * s - d2 / 4.0);
 
             // row for endpoint a
             Eigen::RowVectorXd Aa = (ro - r[a]).transpose() * J[a];
@@ -210,18 +200,12 @@ bool SSMPFLescape(const RobotModel& robot,
 
     qpOASES::QProblem qp(nV, nC);
 
-    qpOASES::Options opt;
-    opt.setToMPC();
-    opt.setToReliable();
-    opt.terminationTolerance = 1e-6;
-    opt.numRefinementSteps   = 2;
-    opt.enableRegularisation = qpOASES::BT_TRUE;
-    opt.numRegularisationSteps = 1;
-    opt.enableDriftCorrection = 1;
-    opt.enableCholeskyRefactorisation = 1;
-    opt.printLevel = qpOASES::PL_NONE;
-    qp.setOptions(opt);
-    int nWSR = 100;
+    qpOASES::Options options;
+    options.printLevel = qpOASES::PL_NONE;
+    options.terminationTolerance = 1e-6;
+    qp.setOptions(options);
+
+    int nWSR = 1000000;
 
     Eigen::VectorXd lbA = Eigen::VectorXd::Constant(nC, -qpOASES::INFTY);
 

@@ -290,6 +290,7 @@ Trajectory load_trajectory(RobotModel& robot, const std::string& c_dir, int n_tr
                 bool ok = false;
                 if (i > 0) {
                     ok = robot.ComputeIK("panda_link8", T, q_robot.back(), &q);
+                    // q_base = q;  // next waypoint will use this as the seed
                 }
                 if (!ok) {
                     throw std::runtime_error("IK failed for waypoint " + std::to_string(i) +

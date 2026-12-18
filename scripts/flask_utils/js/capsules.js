@@ -16,24 +16,20 @@ import { scene } from './scene.js'
 // Compact 21-point skeleton topology.  Keep in sync with DISPLAY_BONES in
 // scripts/utils/skeleton_processing.py.
 const MP_SKELETON = [
-    [0, 9],                                  // head -> upper torso
-    [9, 1], [9, 2],                          // upper torso -> shoulders
-    [1, 3], [3, 5], [5, 7],                  // left arm
-    [2, 4], [4, 6], [6, 8],                  // right arm
-    [9, 10],                                 // upper -> lower torso
-    [10, 11], [10, 12],                      // lower torso -> hips
-    [11, 13], [13, 15], [15, 17], [17, 19],  // left leg
-    [12, 14], [14, 16], [16, 18], [18, 20]   // right leg
+    [0, 1],                                     // head -> upper torso
+    [2, 4], [4, 6], [6, 8],                     // left arm
+    [3, 5], [5, 7], [7, 9],                     // right arm
+    [10, 11],                                   // upper -> lower torso
+    [12, 14], [14, 16], [18, 20],     // left leg
+    [13, 15], [15, 17], [19, 21]      // right leg
 ];
-const r_sw_h = [
-    0.16,
-    0.08, 0.08,
-    0.06, 0.06, 0.1,
-    0.06, 0.06, 0.1,
-    0.15,
-    0.09, 0.09,
-    0.1, 0.08, 0.05, 0.05,
-    0.1, 0.08, 0.05, 0.05
+const R_SW_H = [
+    0.14,
+    0.06, 0.05, 0.08,
+    0.06, 0.05, 0.08,
+    0.17,
+    0.09, 0.07, 0.06,
+    0.09, 0.07, 0.06
 ];
 const ROBOT_CONFIG = [[0, 1], [2, 3], [4, 5], [6, 7]];
 let rula_score = 0;
@@ -194,7 +190,7 @@ function update_plot() {
                         human_caps[i],
                         { x: point.x[a], y: point.y[a], z: point.z[a] },
                         { x: point.x[b], y: point.y[b], z: point.z[b] },
-                        r_sw_h[i], 
+                        R_SW_H[i], 
                         true
                     );
                 human_caps[i].visible = true;
@@ -215,7 +211,7 @@ function update_plot() {
                         human_caps0[i],
                         { x: s0.x[a], y: s0.y[a], z: s0.z[a] },
                         { x: s0.x[b], y: s0.y[b], z: s0.z[b] },
-                        r_sw_h[i], false, 0.8, '#3399ff'
+                        R_SW_H[i], false, 0.8, '#3399ff'
                     );
                     human_caps0[i].visible = true;
                 }
@@ -239,7 +235,7 @@ function update_plot() {
                         human_caps1[i],
                         { x: s1.x[a], y: s1.y[a], z: s1.z[a] },
                         { x: s1.x[b], y: s1.y[b], z: s1.z[b] },
-                        r_sw_h[i], false, 0.8, '#ff9933'
+                        R_SW_H[i], false, 0.8, '#ff9933'
                     );
                     human_caps1[i].visible = true;
                 }
