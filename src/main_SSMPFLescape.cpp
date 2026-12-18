@@ -365,7 +365,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         auto gap = (real_traj.wp[i].q - nominal_traj.wp[r_idx].q).norm();
 
         
-        std::cout << "r = " << r << " - " << "gap = " << gap << std::endl;
+        // std::cout << "r = " << r << " - " << "gap = " << gap << std::endl;
         
 
         // ── State machine ───────────────────────────────────────────────

@@ -16,20 +16,20 @@ import { scene } from './scene.js'
 // Compact 21-point skeleton topology.  Keep in sync with DISPLAY_BONES in
 // scripts/utils/skeleton_processing.py.
 const MP_SKELETON = [
-    [0, 9],                                  // head -> upper torso
-    [1, 3], [3, 5], [5, 7],                  // left arm
-    [2, 4], [4, 6], [6, 8],                  // right arm
-    [9, 10],                                 // upper -> lower torso
-    [11, 13], [13, 15], [15, 17], [17, 19],  // left leg
-    [12, 14], [14, 16], [16, 18], [18, 20]   // right leg
+    [0, 1],                                     // head -> upper torso
+    [2, 4], [4, 6], [6, 8],                     // left arm
+    [3, 5], [5, 7], [7, 9],                     // right arm
+    [10, 11],                                   // upper -> lower torso
+    [12, 14], [14, 16], [18, 20],     // left leg
+    [13, 15], [15, 17], [19, 21]      // right leg
 ];
 const R_SW_H = [
     0.14,
     0.06, 0.05, 0.08,
     0.06, 0.05, 0.08,
     0.17,
-    0.1, 0.08, 0.05, 0.05,
-    0.1, 0.08, 0.05, 0.05
+    0.09, 0.07, 0.06,
+    0.09, 0.07, 0.06
 ];
 const ROBOT_CONFIG = [[0, 1], [2, 3], [4, 5], [6, 7]];
 let rula_score = 0;

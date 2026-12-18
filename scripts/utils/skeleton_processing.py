@@ -29,18 +29,19 @@ NUM_DISPLAY_JOINTS = 21    # compact layout rendered by the web interface
 # MediaPipe landmark 33 -> compact 21-point layout used by the browser.  This
 # must stay in sync with MP_SKELETON in scripts/flask_utils/js/capsules.js.
 DISPLAY_BONES = [
-    (0, 9),                                  # head -> upper torso
-    (1, 3), (3, 5), (5, 7),                  # left arm
-    (2, 4), (4, 6), (6, 8),                  # right arm
-    (9, 10),                                 # upper -> lower torso
-    (11, 13), (13, 15), (15, 17), (17, 19),  # left leg
-    (12, 14), (14, 16), (16, 18), (18, 20),  # right leg
+    (0, 1),                                  # top head -> bottom head
+    (2, 4), (4, 6), (6, 8),                  # left arm
+    (3, 5), (5, 7), (7, 9),                  # right arm
+    (10, 11),                                 # upper torso -> lower torso
+    (12, 14), (14, 16), (16, 18), (18, 20),  # left leg
+    (13, 15), (15, 17), (17, 19), (19, 21),  # right leg
 ]
 
 # Rigid bones of the MediaPipe skeleton used by the length constraints.  Face
 # landmarks are deliberately excluded: they are tiny, noisy and not needed to
 # stabilise the visible body.
 BONE_EDGES = [
+    (9, 10), 
     (11, 12),
     (11, 13), (13, 15),
     (12, 14), (14, 16),
@@ -85,15 +86,20 @@ def reshape_skeleton(skeleton):
     out = []
 
     # ── Head, arms and hands ────────────────────────────────────────────────
-    out.append(_mean_valid(skeleton[7:9]))          # head
+    out.append(_mean_valid(skeleton[7:9])
+            + 0.3*(_mean_valid(skeleton[7:9]) - _mean_valid(skeleton[9:13])))          # top head
+    out.append(_mean_valid(skeleton[7:9])
+            - 0.5*(_mean_valid(skeleton[7:9]) - _mean_valid(skeleton[9:13]))) # bottom head
     out.extend(skeleton[11:17])                     # shoulders/arms/wrists
     out.append(_mean_valid([skeleton[17], skeleton[19]]))  # left hand
     out.append(_mean_valid([skeleton[18], skeleton[20]]))  # right hand
 
     # ── Torsos and legs ─────────────────────────────────────────────────────
-    out.append(_mean_valid(skeleton[11:13]))        # upper torso
+    out.append(_mean_valid(skeleton[11:13]) 
+            - 0.1*(_mean_valid(skeleton[11:13]) - _mean_valid(skeleton[23:25])))    # upper torso
     out.append(_mean_valid(skeleton[23:25]))        # lower torso
     out.extend(skeleton[23:33])                     # hips -> feet
+    
 
     return np.asarray(out, dtype=float)
 
