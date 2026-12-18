@@ -11,6 +11,9 @@ trajectory_loader.cpp - CSV loader for recorded reference trajectories (Cartesia
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <iostream>
+
+int n_repeats = 5;
 
 namespace {
 
@@ -86,12 +89,16 @@ TrajectoryData loadTrajectory(const std::filesystem::path& dir,
     }
 
     if (width == 3) {
-        for (const auto& r : rows) traj.p.emplace_back(r[0], r[1], r[2]);
+        for (int i=0; i<n_repeats; i++) {
+            for (const auto& r : rows) traj.p.emplace_back(r[0], r[1], r[2]);
+        }
     } else if (width == 7) {
-        for (const auto& r : rows) {
-            Eigen::VectorXd q(7);
-            for (int j = 0; j < 7; ++j) q(j) = r[j];
-            traj.q.push_back(std::move(q));
+        for (int i=0; i<n_repeats; i++) {
+            for (const auto& r : rows) {
+                Eigen::VectorXd q(7);
+                for (int j = 0; j < 7; ++j) q(j) = r[j];
+                traj.q.push_back(std::move(q));
+            }
         }
     } else {
         throw std::runtime_error(points_path.string() +
@@ -100,14 +107,20 @@ TrajectoryData loadTrajectory(const std::filesystem::path& dir,
 
     // ── Cumulative times ─────────────────────────────────────────────────────
     const std::filesystem::path times_path = dir / times_file;
-    for (const auto& r : read_csv_rows(times_path)) {
-        if (r.empty()) continue;
-        traj.t.push_back(r[0]);
-    }
+    int t_last = 0;
+    traj.t.push_back(0.0);
+    for (int i=0; i<n_repeats; i++) {
+        for (const auto& r : read_csv_rows(times_path)) {
+            if (traj.t.size() == rows.size()*n_repeats) break;
+            if (r.empty()) continue;
+            traj.t.push_back(r[0] + t_last);
+        }
+        t_last = traj.t.back();
+    }    
 
-    if (traj.t.size() != rows.size()) {
+    if (traj.t.size() != rows.size()*n_repeats) {
         throw std::runtime_error(times_path.string() + ": expected " +
-                                 std::to_string(rows.size()) + " time values, got " +
+                                 std::to_string(rows.size()*n_repeats) + " time values, got " +
                                  std::to_string(traj.t.size()));
     }
 
