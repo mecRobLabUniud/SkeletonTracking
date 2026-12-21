@@ -35,18 +35,26 @@ def requires(mode):
 # Decorator that throttles the wrapped function to the configured rate
 # ─────────────────────────────────────────────────────────────────────────────
 def set_rate(rate):
+    period = 1.0 / float(rate)
+
     # ─────────────────────────────────────────────────────────────────────────
-    # Wrap the target function with a rate limiter
+    # Wrap the target function with a deadline-based rate limiter (no drift)
     # ─────────────────────────────────────────────────────────────────────────
     def decorator(func):
-        # ─────────────────────────────────────────────────────────────────────
-        # Run the function, then sleep for the remaining period
-        # ─────────────────────────────────────────────────────────────────────
+        next_deadline = [None]
+
         def wrapper(*args):
-            t0 = time.time()
-            func(*args)
-            elapsed = time.time()-t0
-            sleep_time = max(0, 1/rate-elapsed)
-            time.sleep(sleep_time)
+            start = time.perf_counter()
+            deadline = next_deadline[0]
+            if deadline is None or start > deadline + period:
+                deadline = start
+            result = func(*args)
+            next_deadline[0] = deadline + period
+            remaining = next_deadline[0] - time.perf_counter()
+            if remaining > 0:
+                time.sleep(remaining)
+            return result
+
+        wrapper.rate = rate
         return wrapper
     return decorator

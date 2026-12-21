@@ -170,6 +170,7 @@ class DataTransmitter:
         self.nbytes = H * W * C
         self.socket = None
         self.shm: SharedMemoryManager | None = None
+        self._shm_frame = None
 
         if self.mode == "sender":
             self.setup_zmq_sender()
@@ -238,6 +239,9 @@ class DataTransmitter:
     # ─────────────────────────────────────────────────────────────────────────
     def setup_shm_sender(self):
         self.shm = SharedMemoryManager(name=f"shared_image{self.device_id}", size=self.nbytes, create=True, )
+        # Reuse one writable view into the segment instead of rebuilding the
+        # numpy wrapper for every frame.
+        self._shm_frame = np.ndarray((H, W, C), dtype=np.uint8, buffer=self.shm.buf)
 
     # ─────────────────────────────────────────────────────────────────────────
     # Attach to the shared-memory segment for the receiver mode
@@ -267,18 +271,17 @@ class DataTransmitter:
     # ─────────────────────────────────────────────────────────────────────────
     @requires("sender")
     def _send_frames(self, frame: np.ndarray):
-        buf = np.ndarray(frame.shape, dtype=frame.dtype, buffer=self.shm.buf)
-        buf[:] = frame[:]
+        np.copyto(self._shm_frame, frame, casting="unsafe")
 
     # ─────────────────────────────────────────────────────────────────────────
     # Publish the given arrays as one JSON message
     # ─────────────────────────────────────────────────────────────────────────
     @requires("sender")
     def _send_data(self, *array: np.ndarray):
-        msg = f"{self.topic}_{self.device_id}"
+        parts = [f"{self.topic}_{self.device_id}"]
         for elem in array:
-            msg += f"; {json.dumps(elem.tolist())}"
-        self.socket.send_string(msg)
+            parts.append(json.dumps(elem.tolist(), separators=(",", ":")))
+        self.socket.send_string("; ".join(parts))
 
     # ─────────────────────────────────────────────────────────────────────────
     # Publish the RULA score as a JSON message
@@ -350,3 +353,4 @@ class DataTransmitter:
         if self.shm is not None:
             self.shm.shutdown()
             self.shm = None
+        self._shm_frame = None
