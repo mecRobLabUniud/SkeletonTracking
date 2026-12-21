@@ -282,20 +282,22 @@ Trajectory load_trajectory(RobotModel& robot, const std::string& c_dir, int n_tr
             T.linear() = R;
             T.translation() = data.p[i];
 
+            // Continue from the previous solution so that the redundant
+            // joints stay on the same branch and the joint-space
+            // reconstruction is continuous; only the first waypoint starts
+            // from the reference configuration. If continuation fails, retry
+            // from the reference configuration.
             Eigen::VectorXd q;
-            if (!robot.ComputeIK("panda_link8", T, q_base, &q)) {
-                // The IK did not converge from the reference configuration: try
-                // again starting from the solution of the previous waypoint,
-                // which is usually much closer to the target.
-                bool ok = false;
-                if (i > 0) {
-                    ok = robot.ComputeIK("panda_link8", T, q_robot.back(), &q);
-                    // q_base = q;  // next waypoint will use this as the seed
-                }
-                if (!ok) {
-                    throw std::runtime_error("IK failed for waypoint " + std::to_string(i) +
-                                             " of " + traj_dir.string());
-                }
+            bool ok = false;
+            if (i > 0) {
+                ok = robot.ComputeIK("panda_link8", T, q_robot.back(), &q);
+            }
+            if (!ok) {
+                ok = robot.ComputeIK("panda_link8", T, q_base, &q);
+            }
+            if (!ok) {
+                throw std::runtime_error("IK failed for waypoint " + std::to_string(i) +
+                                         " of " + traj_dir.string());
             }
             q_robot.push_back(q);
         }

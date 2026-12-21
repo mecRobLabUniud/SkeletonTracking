@@ -57,8 +57,9 @@ METRICS = (
 )
 # Folder names used below results/ for each metric.
 METRIC_FOLDERS = {
-    "T-TIME (s)": "T-TIME",
+    # "T-TIME (s)": "T-TIME",
     "R-IDLE (%)": "R-IDLE",
+    "C-ACT (%)": "C-ACT",
     "C-ACT-WS (%)": "C-ACT-WS",
     "R-STOPS (count)": "R-STOPS",
 }
