@@ -88,7 +88,7 @@ class SkeletonTracker:
         self.depth_to_color = depth_profile.get_extrinsics_to(color_profile)
         self.color_to_depth = color_profile.get_extrinsics_to(depth_profile)
         self.depth_scale = profile.get_device().first_depth_sensor().get_depth_scale()
-        self.intr = self.color_intrinsicsy
+        self.intr = self.color_intrinsics
         return pipe
 
 
