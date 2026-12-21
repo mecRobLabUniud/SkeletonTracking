@@ -1,0 +1,13 @@
+test,traj,core,R-STOPS (count)
+1,1,SSM,3
+1,1,SSMPFL,9
+1,1,SSMPFLescape,11
+1,2,SSM,2
+1,2,SSMPFL,3
+1,2,SSMPFLescape,5
+2,1,SSM,8
+2,1,SSMPFL,13
+2,1,SSMPFLescape,12
+2,2,SSM,3
+2,2,SSMPFL,11
+2,2,SSMPFLescape,12

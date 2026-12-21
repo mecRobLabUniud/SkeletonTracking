@@ -298,11 +298,11 @@ def run_combination(root, out_dir, test, traj, core, timeout):
     log_path = out_dir / "logs" / "test{}_traj{}_{}.log".format(test, traj, core)
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # metrics_path = root / "logs" / core / "metrics.txt"
-    # metrics_before = None
-    # if metrics_path.exists():
-    #     stat = metrics_path.stat()
-    #     metrics_before = (stat.st_mtime_ns, stat.st_size)
+    metrics_path = root / "logs" / core / "metrics.txt"
+    metrics_before = None
+    if metrics_path.exists():
+        stat = metrics_path.stat()
+        metrics_before = (stat.st_mtime_ns, stat.st_size)
 
     env = os.environ.copy()
     # Keep the exact ./run.sh command (including --gui) while avoiding one
