@@ -51,7 +51,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
     transmitters.push_back(std::make_unique<DataTransmitter>(DataTransmitter::Mode::Sender, 14, "TRAJDATA"));
 
     // ── Delay for loading the web interface ─────────────────────────────────
-    std::this_thread::sleep_for(std::chrono::seconds(5));
+    std::this_thread::sleep_for(std::chrono::seconds(1));
 
     // ── Nominal trajectory construction ──────────────────────────────────────
     const std::filesystem::path traj_dir =
@@ -136,6 +136,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
     // ── Starting main loop ───────────────────────────────────────────────────────
     const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
         std::chrono::duration<double>(dt));
+    auto start_time = std::chrono::steady_clock::now();
     auto next_time = std::chrono::steady_clock::now();
     const int n_steps = static_cast<int>(nominal_traj.wp.size());
     // for (int i = 0; i <= n_steps-1; ++i) {
@@ -149,7 +150,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
     std::string last_status;
     int i = 0;
-    while (true) {
+    while (std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time).count() < timer_sec) {
         if (r >= static_cast<int>(nominal_traj.wp.size())) break;
 
         const Skeleton skeleton_new = receiveSkeleton(*transmitters[0]);
@@ -293,6 +294,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             }
         }
         if (robot_active) {
+            g_concurrent_time += dt;
             flushIdleStreak();
         } else {
             g_idle_streak_duration += dt;

@@ -15,6 +15,7 @@ logs.hpp - Header-only experiment metrics and MotionSuite-style XML logger used 
 
 static std::atomic<int> g_stop_count{0};        // R-STOPS
 static double            g_idle_time = 0.0;      // seconds, robot velocity below threshold
+static double            g_concurrent_time = 0.0; // seconds, robot active
 static double            g_concurrent_ws_time = 0.0; // seconds, robot active & human in workspace
 static double            g_ws_time = 0.0;       // seconds, human inside workspace
 static double            g_t_log = 0.0;          // seconds, total accumulated control time (T-TIME)

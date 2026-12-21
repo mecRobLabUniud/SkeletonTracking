@@ -29,6 +29,7 @@ control cores.
 // ─────────────────────────────────────────────────────────────────────────────
 constexpr double rate_hz = 60.0;
 constexpr double dt = 1.0 / rate_hz;
+constexpr double timer_sec = 10.0;  // seconds, total task duration
 constexpr double WORKSPACE_RADIUS = 0.9;      // meters, from robot base
 constexpr double ROBOT_ACTIVE_VEL_THRESH = 0.01;  // rad/s (joint velocity norm)
 constexpr double IDLE_DEBOUNCE_SEC = 0.2;
@@ -50,16 +51,19 @@ inline void flushIdleStreak() {
 inline void writeMetricsFile(const std::string& pathname) {
     double t_time    = g_t_log;
     double idle_time = g_idle_time;
-    double conc_time = g_concurrent_ws_time;
+    double conc_time = g_concurrent_time;
+    double conc_ws_time = g_concurrent_ws_time;
     double ws_time   = g_ws_time;
     int    stops     = g_stop_count.load();
 
     double r_idle_pct   = (t_time > 0.0) ? (idle_time / t_time) * 100.0 : 0.0;
-    double c_act_ws_pct = (t_time > 0.0) ? (conc_time / ws_time) * 100.0 : 0.0;
+    double c_act_pct = (t_time > 0.0) ? (conc_time / t_time) * 100.0 : 0.0;
+    double c_act_ws_pct = (ws_time > 0.0) ? (conc_ws_time / ws_time) * 100.0 : 0.0;
 
     std::ofstream out(pathname + "metrics.txt");
     out << "T-TIME (s)      : " << t_time      << "\n";
     out << "R-IDLE (%)      : " << r_idle_pct   << "\n";
+    out << "C-ACT (%)       : " << c_act_pct << "\n";
     out << "C-ACT-WS (%)    : " << c_act_ws_pct << "\n";
     out << "R-STOPS (count) : " << stops        << "\n";
     out.close();
@@ -67,6 +71,7 @@ inline void writeMetricsFile(const std::string& pathname) {
     std::cout << "\n===== Task metrics =====\n";
     std::cout << "T-TIME:   " << t_time      << " s\n";
     std::cout << "R-IDLE:   " << r_idle_pct   << " %\n";
+    std::cout << "C-ACT:    " << c_act_pct << " %\n";
     std::cout << "C-ACT-WS: " << c_act_ws_pct << " %\n";
     std::cout << "R-STOPS:  " << stops        << "\n";
     std::cout << "Saved to " << pathname << "metrics.txt\n";
