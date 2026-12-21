@@ -26,6 +26,7 @@ running = True
 stream_cnt = 0
 n_devices = 0
 reset = False
+rec_timer = 60.0  # seconds
 script_dir = os.path.dirname(os.path.abspath(__file__))
 data_dir = os.path.join(script_dir, "..", "data")
 os.makedirs(data_dir, exist_ok=True)
@@ -57,7 +58,12 @@ def record_sample(dtrs, skeleton_data_writers, color_writers, last_packed):
 # ─────────────────────────────────────────────────────────────────────────────
 def record_data(dtrs, skeleton_data_writers, color_writers):
     last_packed = [None] * len(dtrs)
-    print("Started acquisition")
+
+    t_timer = time.time()
+    while time.time() - t_timer < 2.0:
+        pass
+    print("Recording started")
+
     # ── Wait for the first pose of every camera, but keep checking `running`
     # ── so Ctrl+C can still stop the recorder and finalize the video files
     while running and any(packed is None for packed in last_packed):
@@ -68,9 +74,12 @@ def record_data(dtrs, skeleton_data_writers, color_writers):
     # every 60 Hz sample.
     skeleton_files = [open(path, "w", buffering=1 << 20)
                       for path in skeleton_data_writers]
+
+    t_timer = time.time()
     try:
-        while running:
+        while running and time.time() - t_timer < rec_timer:
             record_sample(dtrs, skeleton_files, color_writers, last_packed)
+        print("Recording completed")
     finally:
         for file in skeleton_files:
             file.flush()
