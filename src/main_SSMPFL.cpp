@@ -36,13 +36,13 @@ main_SSMPFL.cpp - SSM+PFL simulation main: replays a nominal trajectory and veri
 
 // ── Parameters ──────────────────────────────────────────────────────────────
 const double stopping_time = 0.25;
-const double velocity_PFL = 0.4;
-const double pause_after_collision = 0.5;
+const double velocity_PFL = 0.2;
+const double pause_after_collision = 1.5;
 constexpr int resume_score_target = 5;
 constexpr int resume_unsafe_penalty = 2;
 std::vector<double> rh = {{0.14, 0.06, 0.06, 0.06, 0.06, 0.05, 0.05, 0.08, 0.08, 0.17, 0.17}};
 std::vector<double> rv = {{0.085, 0.085, 0.06, 0.065}};
-constexpr double GAP_THRESH = 0.03;
+constexpr double HR_INDEX = 1.5;
 bool limited = false;
 
 
@@ -230,7 +230,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             ro_vec.push_back(skeleton[j]);
             const Eigen::Vector3d v_o = (skeleton[j] - skeleton_prev[j]) / dt;
             vo_vec.push_back(v_o);
-            delta_vec.push_back(-(-(HR_clearance[closest->ind_r][j] + v_o.norm() * stopping_time) / stopping_time + velocity_PFL) * stopping_time);
+            delta_vec.push_back(-(-(HR_INDEX*HR_clearance[closest->ind_r][j] + v_o.norm() * stopping_time) / stopping_time + velocity_PFL) * stopping_time);
         }
 
         // ── Core SSM and PFL computation ─────────────────────────────────────────────

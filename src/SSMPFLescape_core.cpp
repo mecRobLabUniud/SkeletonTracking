@@ -46,7 +46,7 @@ bool SSMPFLescape(const RobotModel& robot,
                         const std::vector<Eigen::Vector3d>& vo_vec,
                         const std::vector<double>& delta_vec) {
     const int n = 7;
-    const float gain_factor = 1.0;
+    const float gain_factor = 5.0;
     double dt2 = dt * dt;
     double dt4 = dt2 * dt2;
 

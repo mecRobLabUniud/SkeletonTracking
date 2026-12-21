@@ -50,8 +50,9 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT = ROOT / "results"
 VALID_CORES = ("SSM", "SSMPFL", "SSMPFLescape")
 METRICS = (
-    "T-TIME (s)",
+    # "T-TIME (s)",
     "R-IDLE (%)",
+    "C-ACT (%)",
     "C-ACT-WS (%)",
     "R-STOPS (count)",
 )
