@@ -7,15 +7,25 @@
 
 run_test_matrix.py - Run every (core, test, trajectory) combination through
 ./run.sh --stream --robot --traj T --core CORE --gui --test N, save only the
-four task metrics (T-TIME, R-IDLE, C-ACT-WS, R-STOPS) in one CSV per pair plus
-an aggregate summary.csv, and generate a LaTeX matrix table for every core.
+four task metrics (T-TIME, R-IDLE, C-ACT-WS, R-STOPS) and split the outputs in
+one results folder per metric.
 
-Results are split by robot core under:
+Each metric folder contains one CSV per test/trajectory combination (with one
+row per core), an aggregate summary.csv, a LaTeX table and a 3D surface plot
+whose cells/list the value of that metric for every core:
 
-    results/<core>/csv/test<test>_traj<traj>.csv   one summary row per combination
-    results/<core>/summary.csv                     all combinations of that core
-    results/<core>/logs/test<test>_traj<traj>.log  combined stdout/stderr
-    results/<core>/results_table.tex               LaTeX cross-table
+    results/T-TIME/
+        summary.csv
+        csv/test<test>_traj<traj>.csv
+        results_table.tex
+        results_3d.png
+    results/R-IDLE/
+        ...
+    results/C-ACT-WS/
+        ...
+    results/R-STOPS/
+        ...
+    results/logs/test<test>_traj<traj>_<core>.log
 
 Usage:
     python3 scripts/run_test_matrix.py
@@ -40,29 +50,24 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT = ROOT / "results"
 VALID_CORES = ("SSM", "SSMPFL", "SSMPFLescape")
 METRICS = (
-    # "T-TIME",
-    "R-IDLE",
-    "C-ACT",
-    "C-ACT-WS",
-    "R-STOPS",
-)
-METRICS_ALL = (
-    # "T-TIME (s)",
+    "T-TIME (s)",
     "R-IDLE (%)",
-    "C-ACT (%)",
     "C-ACT-WS (%)",
     "R-STOPS (count)",
 )
-CSV_FIELDS = (
-    "test",
-    "traj",
-    "core",
-    # "T-TIME (s)",
-    "R-IDLE (%)",
-    "C-ACT (%)",
-    "C-ACT-WS (%)",
-    "R-STOPS (count)",
-)
+# Folder names used below results/ for each metric.
+METRIC_FOLDERS = {
+    "T-TIME (s)": "T-TIME",
+    "R-IDLE (%)": "R-IDLE",
+    "C-ACT-WS (%)": "C-ACT-WS",
+    "R-STOPS (count)": "R-STOPS",
+}
+CORE_COLORS = {
+    "SSM": "#1f77b4",
+    "SSMPFL": "#d62728",
+    "SSMPFLescape": "#2ca02c",
+}
+SURFACE_FIGURE = "results_3d.png"
 POLL_INTERVAL_S = 0.2
 STOP_GRACE_S = 5.0
 
@@ -101,26 +106,45 @@ def discover_trajs(root):
 # ─────────────────────────────────────────────────────────────────────────────
 # CSV helpers
 # ─────────────────────────────────────────────────────────────────────────────
-def write_csv(path, rows):
+def metric_fields(metric):
+    return ["test", "traj", "core", metric]
+
+
+def write_csv(path, rows, metric):
     path.parent.mkdir(parents=True, exist_ok=True)
+    fields = metric_fields(metric)
     with open(path, "w", newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=CSV_FIELDS)
+        writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
         for row in rows:
-            writer.writerow({field: row.get(field, "") for field in CSV_FIELDS})
+            writer.writerow({field: row.get(field, "") for field in fields})
 
 
-def load_summary(path):
+def load_metric_summary(path, metric):
     rows = {}
     if not path.exists():
         return rows
     with open(path, newline="") as file:
         for row in csv.DictReader(file):
             try:
-                key = (int(row["test"]), int(row["traj"]))
+                key = (int(row["test"]), int(row["traj"]), row["core"])
             except (KeyError, TypeError, ValueError):
                 continue
             rows[key] = row
+    return rows
+
+
+def load_results(out_dir):
+    """Merge the per-metric summaries back into one row per (test, traj, core)."""
+    rows = {}
+    for metric in METRICS:
+        path = out_dir / METRIC_FOLDERS[metric] / "summary.csv"
+        for key, metric_row in load_metric_summary(path, metric).items():
+            row = rows.setdefault(
+                key,
+                {"test": str(key[0]), "traj": str(key[1]), "core": key[2]},
+            )
+            row[metric] = metric_row.get(metric, "")
     return rows
 
 
@@ -258,7 +282,7 @@ def parse_metrics(path):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Run one (test, trajectory) combination
+# Run one (core, test, trajectory) combination
 # ─────────────────────────────────────────────────────────────────────────────
 def run_combination(root, out_dir, test, traj, core, timeout):
     command = [
@@ -271,14 +295,14 @@ def run_combination(root, out_dir, test, traj, core, timeout):
         "--test", str(test),
     ]
 
-    log_path = out_dir / "logs" / "test{}_traj{}.log".format(test, traj)
+    log_path = out_dir / "logs" / "test{}_traj{}_{}.log".format(test, traj, core)
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
-    metrics_path = root / "logs" / core / "metrics.txt"
-    metrics_before = None
-    if metrics_path.exists():
-        stat = metrics_path.stat()
-        metrics_before = (stat.st_mtime_ns, stat.st_size)
+    # metrics_path = root / "logs" / core / "metrics.txt"
+    # metrics_before = None
+    # if metrics_path.exists():
+    #     stat = metrics_path.stat()
+    #     metrics_before = (stat.st_mtime_ns, stat.st_size)
 
     env = os.environ.copy()
     # Keep the exact ./run.sh command (including --gui) while avoiding one
@@ -385,18 +409,25 @@ def _format_number(raw, fmt):
     return format(number, fmt)
 
 
-def write_latex_table(path, rows, tests, trajs, core):
+def _metric_format(metric):
+    return "d" if metric == "R-STOPS (count)" else ".1f"
+
+
+def write_latex_table(path, rows, tests, trajs, cores, metric):
     path.parent.mkdir(parents=True, exist_ok=True)
+    folder = METRIC_FOLDERS[metric]
+    fmt = _metric_format(metric)
 
     lines = [
-        "% Auto-generated by scripts/run_test_matrix.py from results/{}/summary.csv".format(core),
-        "% Each cell: T = T-TIME [s], I = R-IDLE [\\%], C = C-ACT-WS [\\%], S = R-STOPS [count]",
+        "% Auto-generated by scripts/run_test_matrix.py from results/{}/summary.csv".format(folder),
+        "% Each cell lists {} for every core ({}).".format(metric, ", ".join(cores)),
         r"\begin{table}[htbp]",
         r"\centering",
-        r"\caption{Task results for core \texttt{" + _latex_escape(core) + r"} across recorded tests (rows) and trajectories (columns). "
-        r"Each cell reports T: T-TIME [s], I: R-IDLE [\%], C: C-ACT-WS [\%], S: R-STOPS (count). "
-        r"``--'' marks unavailable results.}",
-        r"\label{tab:results_" + _latex_escape(core) + "}",
+        r"\caption{" + _latex_escape(metric) +
+        r" across recorded tests (rows) and trajectories (columns). "
+        r"Each cell lists the value for every core (" + _latex_escape(", ".join(cores)) +
+        r"). ``--'' marks missing values.}",
+        r"\label{tab:results_" + _latex_escape(folder) + "}",
         r"\scriptsize",
         r"\setlength{\tabcolsep}{3pt}",
         r"\renewcommand{\arraystretch}{1.15}",
@@ -406,36 +437,140 @@ def write_latex_table(path, rows, tests, trajs, core):
         r"\hline",
     ]
 
-    missing = []
     for test in tests:
         cells = [r"\textbf{" + str(test) + "}"]
         for traj in trajs:
-            row = rows.get((int(test), int(traj)))
-            if not row_has_results(row):
+            core_lines = []
+            has_value = False
+            for core in cores:
+                row = rows.get((int(test), int(traj), core))
+                value = _format_number((row or {}).get(metric, ""), fmt)
+                if value != "--":
+                    has_value = True
+                core_lines.append("{} {}".format(core, value))
+            if not has_value:
                 cells.append("--")
-                reason = (row or {}).get("_status", "missing results")
-                missing.append("test {} / traj {} ({})".format(test, traj, reason))
-                continue
-            cell_lines = [
-                "T " + _format_number(row.get(METRICS[0]), ".1f"),
-                "I " + _format_number(row.get(METRICS[1]), ".1f"),
-                "C " + _format_number(row.get(METRICS[2]), ".1f"),
-                "S " + _format_number(row.get(METRICS[3]), "d"),
-            ]
-            cells.append(r"\shortstack{" + r"\\".join(cell_lines) + "}")
+            else:
+                cells.append(r"\shortstack{" + r"\\".join(core_lines) + "}")
         lines.append(" & ".join(cells) + r" \\")
         lines.append(r"\hline")
 
     lines.append(r"\end{tabular}")
-    if missing:
-        lines.append(r"\par\smallskip")
-        lines.append(r"\footnotesize " + _latex_escape("Unavailable: " + "; ".join(missing) +
-                                                       "."))
     lines.append(r"\end{table}")
     lines.append("")
 
     with open(path, "w") as file:
         file.write("\n".join(lines))
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 3D surface mesh plot generation
+# ─────────────────────────────────────────────────────────────────────────────
+def _metric_value(row, metric):
+    if not row:
+        return math.nan
+    raw = str(row.get(metric, "")).strip()
+    if raw == "":
+        return math.nan
+    try:
+        number = float(raw)
+    except ValueError:
+        return math.nan
+    return number if math.isfinite(number) else math.nan
+
+
+def write_surface_plot(path, rows, tests, trajs, cores, metric):
+    """Save a 3D surface-mesh plot with one surface per core."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Patch
+    import numpy as np
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n_tests = len(tests)
+    n_trajs = len(trajs)
+
+    x_idx = np.arange(n_trajs)
+    y_idx = np.arange(n_tests)
+    X, Y = np.meshgrid(x_idx, y_idx)
+
+    fig = plt.figure(
+        figsize=(
+            max(8.0, 1.15 * n_trajs + 4.0),
+            max(6.0, 0.55 * n_tests + 3.5),
+        )
+    )
+    ax = fig.add_subplot(111, projection="3d")
+
+    legend_handles = []
+    for core in cores:
+        color = CORE_COLORS.get(core, "#1f77b4")
+        Z = np.full((n_tests, n_trajs), np.nan, dtype=float)
+        for i, test in enumerate(tests):
+            for j, traj in enumerate(trajs):
+                row = rows.get((int(test), int(traj), core))
+                Z[i, j] = _metric_value(row, metric)
+
+        if not np.isfinite(Z).any():
+            legend_handles.append(Patch(
+                facecolor=color, edgecolor="black", alpha=0.45,
+                label="{} (no data)".format(core)))
+            continue
+
+        ax.plot_surface(
+            X,
+            Y,
+            np.ma.masked_invalid(Z),
+            color=color,
+            alpha=0.72,
+            edgecolor="black",
+            linewidth=0.3,
+            antialiased=True,
+            shade=True,
+        )
+        legend_handles.append(Patch(
+            facecolor=color, edgecolor="black", alpha=0.72, label=core))
+
+    ax.set_xticks(x_idx)
+    ax.set_xticklabels([str(traj) for traj in trajs])
+    ax.set_yticks(y_idx)
+    ax.set_yticklabels([str(test) for test in tests])
+    ax.set_xlabel("Trajectory")
+    ax.set_ylabel("Test")
+    ax.set_zlabel(metric)
+    ax.set_title("{} - core comparison".format(metric))
+    ax.view_init(elev=25, azim=-55)
+    if legend_handles:
+        ax.legend(handles=legend_handles, loc="upper left", bbox_to_anchor=(1.02, 1.0))
+
+    fig.savefig(str(path), dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Save the per-metric CSV files, LaTeX tables and 3D figures
+# ─────────────────────────────────────────────────────────────────────────────
+def write_metric_outputs(out_dir, rows, tests, trajs, cores, combo=None):
+    ordered = [rows[key] for key in sorted(rows)]
+    for metric in METRICS:
+        metric_dir = out_dir / METRIC_FOLDERS[metric]
+        write_csv(metric_dir / "summary.csv", ordered, metric)
+        # if combo is not None:
+        #     test, traj = combo
+        #     combo_rows = [
+        #         rows[key] for key in sorted(rows)
+        #         if key[0] == test and key[1] == traj
+        #     ]
+        #     write_csv(
+        #         metric_dir / "csv" / "test{}_traj{}.csv".format(test, traj),
+        #         combo_rows,
+        #         metric,
+        #     )
+        write_latex_table(
+            metric_dir / "results_table.tex", rows, tests, trajs, cores, metric)
+        write_surface_plot(
+            metric_dir / SURFACE_FIGURE, rows, tests, trajs, cores, metric)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -455,9 +590,9 @@ def parse_int_list(values):
 def main():
     parser = argparse.ArgumentParser(
         description="Run every core x test x trajectory combination through "
-                    "./run.sh with the robot simulation, save only the four "
-                    "task metrics per combination and generate one LaTeX "
-                    "summary table per core.")
+                    "./run.sh with the robot simulation, save the four task "
+                    "metrics split by metric folder and generate one LaTeX "
+                    "table and one 3D surface-mesh figure per metric.")
     parser.add_argument(
         "--tests", nargs="+", default=None,
         help="Test numbers to replay (default: auto-detect data/skeleton_data/test*)")
@@ -474,65 +609,89 @@ def main():
         help="Maximum seconds per combination before it is stopped (default: 600)")
     parser.add_argument(
         "--output-dir", type=Path, default=DEFAULT_OUTPUT,
-        help="Directory for the per-core CSV, log and LaTeX outputs (default: results/)")
+        help="Directory for the per-metric CSV, log, LaTeX and plot outputs "
+             "(default: results/)")
     parser.add_argument(
         "--skip-existing", action="store_true",
         help="Skip combinations whose summary row already has all four metrics")
+    parser.add_argument(
+        "--latex-only", action="store_true",
+        help="Regenerate the per-metric results_table.tex files and 3D "
+             "surface figures from summary.csv")
     args = parser.parse_args()
 
     out_dir = args.output_dir
-    metrics = list(METRICS)
+    cores = list(dict.fromkeys(args.cores))
+
+    if args.latex_only:
+        rows = load_results(out_dir)
+        rows = {key: row for key, row in rows.items() if key[2] in cores}
+        if not rows:
+            parser.error("No existing results found in {}".format(out_dir))
+        tests = sorted({key[0] for key in rows})
+        trajs = sorted({key[1] for key in rows})
+        for metric in METRICS:
+            metric_dir = out_dir / METRIC_FOLDERS[metric]
+            table_path = metric_dir / "results_table.tex"
+            figure_path = metric_dir / SURFACE_FIGURE
+            write_latex_table(table_path, rows, tests, trajs, cores, metric)
+            write_surface_plot(figure_path, rows, tests, trajs, cores, metric)
+            print("LaTeX table written to {}".format(table_path))
+            print("3D figure written to {}".format(figure_path))
+        return 0
+
     tests = parse_int_list(args.tests) if args.tests else discover_tests(ROOT)
     trajs = parse_int_list(args.trajs) if args.trajs else discover_trajs(ROOT)
-    total = len(tests)*len(trajs)
+    if not tests:
+        parser.error("No tests found/selected (looked in data/skeleton_data/test*)")
+    if not trajs:
+        parser.error("No trajectories found/selected (looked in src/trajectories/test*)")
+
+    rows = load_results(out_dir)
+    total = len(cores) * len(tests) * len(trajs)
+    print("Cores: {} | tests: {} | trajectories: {} | combinations: {}".format(
+        cores, tests, trajs, total))
+
     index = 0
+    try:
+        for core in cores:
+            print("\n=== Core {} ===".format(core), flush=True)
+            for test in tests:
+                for traj in trajs:
+                    index += 1
+                    key = (int(test), int(traj), core)
+                    if args.skip_existing and row_has_results(rows.get(key)):
+                        print("[{}/{}] skip {} test {} traj {} (already done)".format(
+                            index, total, core, test, traj), flush=True)
+                        continue
 
-    for metric in metrics:
-        metric_dir = out_dir / metric
-        summary_path = metric_dir / "summary.csv"
-        table_path = metric_dir / "results_table.tex"
-        rows = load_summary(summary_path)
-        
-        for test in tests:
-            for traj in trajs:
-                index += 1
-                key = (int(test), int(traj))
-                if args.skip_existing and row_has_results(rows.get(key)):
-                    print("[{}/{}] skip {} test {} traj {} (already done)".format(
-                        index, total, metric, test, traj), flush=True)
-                    continue
+                    print("[{}/{}] {} test {} traj {} ...".format(
+                        index, total, core, test, traj), flush=True)
+                    row = run_combination(
+                        ROOT, out_dir, test, traj, core, args.timeout)
+                    rows[key] = row
 
-                print("[{}/{}] {} test {} traj {} ...".format(
-                    index, total, metric, test, traj), flush=True)
-                row = run_combination(
-                    ROOT, metric_dir, test, traj, metric, args.timeout)
-                rows[key] = row
+                    write_metric_outputs(
+                        out_dir, rows, tests, trajs, cores,
+                        combo=(int(test), int(traj)))
 
-                # per_run_path = metric_dir / "logs" / "test{}_traj{}.csv".format(
-                #     test, traj)
-                # write_csv(per_run_path, [row])
-                print("-------------")
-                print(rows)
-                write_csv(summary_path,
-                            [rows[k] for k in sorted(rows)])
-                write_latex_table(table_path, rows, tests, trajs, metric)
+                    status = row.get("_status", "")
+                    if status == "ok":
+                        print("    ok in {}s | T={} s, I={}%, C={}%, S={}".format(
+                            row.get("_elapsed_s", "?"),
+                            row[METRICS[0]], row[METRICS[1]],
+                            row[METRICS[2]], row[METRICS[3]]), flush=True)
+                    else:
+                        print("    {} in {}s".format(
+                            status, row.get("_elapsed_s", "?")), flush=True)
+    except KeyboardInterrupt:
+        print("\nInterrupted: keeping completed results in {}".format(out_dir),
+              flush=True)
+        if rows:
+            write_metric_outputs(out_dir, rows, tests, trajs, cores)
+        return 130
 
-                # status = row.get("_status", "")
-                # if status == "ok":
-                #     print("    ok in {}s | T={} s, I={}%, C={}%, S={}".format(
-                #         row.get("_elapsed_s", "?"),
-                #         row[METRICS[0]], row[METRICS[1]],
-                #         row[METRICS[2]], row[METRICS[3]]), flush=True)
-
-
-        
-        # write_latex_table(table_path, rows, tests, trajs, metric)
-        print("LaTeX table written to {}".format(table_path))
-        found = True
-    if not found:
-        parser.error("No existing per-metric results found in {}".format(out_dir))
-    return 0
-
+    print("\nAll combinations done.")
     return 0
 
 
