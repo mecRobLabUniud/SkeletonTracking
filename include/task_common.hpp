@@ -29,7 +29,7 @@ control cores.
 // ─────────────────────────────────────────────────────────────────────────────
 constexpr double rate_hz = 60.0;
 constexpr double dt = 1.0 / rate_hz;
-constexpr double timer_sec = 10.0;  // seconds, total task duration
+constexpr double timer_sec = 2.0;  // seconds, total task duration
 constexpr double WORKSPACE_RADIUS = 0.9;      // meters, from robot base
 constexpr double ROBOT_ACTIVE_VEL_THRESH = 0.01;  // rad/s (joint velocity norm)
 constexpr double IDLE_DEBOUNCE_SEC = 0.2;

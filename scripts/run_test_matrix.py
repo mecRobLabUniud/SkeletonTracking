@@ -40,7 +40,14 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT = ROOT / "results"
 VALID_CORES = ("SSM", "SSMPFL", "SSMPFLescape")
 METRICS = (
-    "T-TIME (s)",
+    # "T-TIME",
+    "R-IDLE",
+    "C-ACT",
+    "C-ACT-WS",
+    "R-STOPS",
+)
+METRICS_ALL = (
+    # "T-TIME (s)",
     "R-IDLE (%)",
     "C-ACT (%)",
     "C-ACT-WS (%)",
@@ -50,7 +57,7 @@ CSV_FIELDS = (
     "test",
     "traj",
     "core",
-    "T-TIME (s)",
+    # "T-TIME (s)",
     "R-IDLE (%)",
     "C-ACT (%)",
     "C-ACT-WS (%)",
@@ -471,102 +478,61 @@ def main():
     parser.add_argument(
         "--skip-existing", action="store_true",
         help="Skip combinations whose summary row already has all four metrics")
-    parser.add_argument(
-        "--latex-only", action="store_true",
-        help="Regenerate the per-core results_table.tex files from summary.csv")
     args = parser.parse_args()
 
     out_dir = args.output_dir
-    cores = list(dict.fromkeys(args.cores))
-
-    if args.latex_only:
-        found = False
-        for core in cores:
-            core_dir = out_dir / core
-            summary_path = core_dir / "summary.csv"
-            table_path = core_dir / "results_table.tex"
-            rows = load_summary(summary_path)
-            if not rows:
-                print("No results for core {} in {}".format(core, summary_path))
-                continue
-            tests = sorted({key[0] for key in rows})
-            trajs = sorted({key[1] for key in rows})
-            write_latex_table(table_path, rows, tests, trajs, core)
-            print("LaTeX table written to {}".format(table_path))
-            found = True
-        if not found:
-            parser.error("No existing per-core results found in {}".format(out_dir))
-        return 0
-
+    metrics = list(METRICS)
     tests = parse_int_list(args.tests) if args.tests else discover_tests(ROOT)
     trajs = parse_int_list(args.trajs) if args.trajs else discover_trajs(ROOT)
-    if not tests:
-        parser.error("No tests found/selected (looked in data/skeleton_data/test*)")
-    if not trajs:
-        parser.error("No trajectories found/selected (looked in src/trajectories/test*)")
-
-    total = len(cores) * len(tests) * len(trajs)
-    print("Cores: {} | tests: {} | trajectories: {} | combinations: {}".format(
-        cores, tests, trajs, total))
-
+    total = len(tests)*len(trajs)
     index = 0
-    rows = {}
-    summary_path = None
-    table_path = None
-    try:
-        for core in cores:
-            core_dir = out_dir / core
-            summary_path = core_dir / "summary.csv"
-            table_path = core_dir / "results_table.tex"
-            rows = load_summary(summary_path)
 
-            print("\n=== Core {} ===".format(core), flush=True)
-            for test in tests:
-                for traj in trajs:
-                    index += 1
-                    key = (int(test), int(traj))
-                    if args.skip_existing and row_has_results(rows.get(key)):
-                        print("[{}/{}] skip {} test {} traj {} (already done)".format(
-                            index, total, core, test, traj), flush=True)
-                        continue
+    for metric in metrics:
+        metric_dir = out_dir / metric
+        summary_path = metric_dir / "summary.csv"
+        table_path = metric_dir / "results_table.tex"
+        rows = load_summary(summary_path)
+        
+        for test in tests:
+            for traj in trajs:
+                index += 1
+                key = (int(test), int(traj))
+                if args.skip_existing and row_has_results(rows.get(key)):
+                    print("[{}/{}] skip {} test {} traj {} (already done)".format(
+                        index, total, metric, test, traj), flush=True)
+                    continue
 
-                    print("[{}/{}] {} test {} traj {} ...".format(
-                        index, total, core, test, traj), flush=True)
-                    row = run_combination(
-                        ROOT, core_dir, test, traj, core, args.timeout)
-                    rows[key] = row
+                print("[{}/{}] {} test {} traj {} ...".format(
+                    index, total, metric, test, traj), flush=True)
+                row = run_combination(
+                    ROOT, metric_dir, test, traj, metric, args.timeout)
+                rows[key] = row
 
-                    per_run_path = core_dir / "csv" / "test{}_traj{}.csv".format(
-                        test, traj)
-                    write_csv(per_run_path, [row])
-                    write_csv(summary_path,
-                              [rows[k] for k in sorted(rows)])
-                    write_latex_table(table_path, rows, tests, trajs, core)
+                # per_run_path = metric_dir / "logs" / "test{}_traj{}.csv".format(
+                #     test, traj)
+                # write_csv(per_run_path, [row])
+                print("-------------")
+                print(rows)
+                write_csv(summary_path,
+                            [rows[k] for k in sorted(rows)])
+                write_latex_table(table_path, rows, tests, trajs, metric)
 
-                    status = row.get("_status", "")
-                    if status == "ok":
-                        print("    ok in {}s | T={} s, I={}%, C={}%, S={}".format(
-                            row.get("_elapsed_s", "?"),
-                            row[METRICS[0]], row[METRICS[1]],
-                            row[METRICS[2]], row[METRICS[3]]), flush=True)
-                    else:
-                        print("    {} in {}s".format(
-                            status, row.get("_elapsed_s", "?")), flush=True)
-    except KeyboardInterrupt:
-        print("\nInterrupted: keeping completed results in {} and {}".format(
-            summary_path, table_path), flush=True)
-        if rows and summary_path is not None and table_path is not None:
-            write_csv(summary_path, [rows[k] for k in sorted(rows)])
-            write_latex_table(table_path, rows, tests, trajs, core)
-        return 130
+                # status = row.get("_status", "")
+                # if status == "ok":
+                #     print("    ok in {}s | T={} s, I={}%, C={}%, S={}".format(
+                #         row.get("_elapsed_s", "?"),
+                #         row[METRICS[0]], row[METRICS[1]],
+                #         row[METRICS[2]], row[METRICS[3]]), flush=True)
 
-    print("\nAll combinations done.")
-    for core in cores:
-        core_dir = out_dir / core
-        print("  {}: {}".format(core, core_dir))
-        print("    summary CSV: {}".format(core_dir / "summary.csv"))
-        print("    per-run CSVs: {}".format(core_dir / "csv"))
-        print("    LaTeX table: {}".format(core_dir / "results_table.tex"))
+
+        
+        # write_latex_table(table_path, rows, tests, trajs, metric)
+        print("LaTeX table written to {}".format(table_path))
+        found = True
+    if not found:
+        parser.error("No existing per-metric results found in {}".format(out_dir))
+    return 0
+
     return 0
 
 
