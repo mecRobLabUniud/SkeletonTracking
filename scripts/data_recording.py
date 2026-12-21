@@ -39,18 +39,17 @@ t0 = time.time()
 # recording keeps a true 60 Hz timeline. Polling instead of blocking keeps all
 # cameras on the same row.
 # ─────────────────────────────────────────────────────────────────────────────
-@set_rate(30)
+@set_rate(60)
 def record_sample(dtrs, skeleton_data_writers, color_writers, last_packed):
     for n, (dtr, skeleton_data_writer, color_writer) in enumerate(
             zip(dtrs, skeleton_data_writers, color_writers)):
         if dtr.socket.poll(0):
             last_packed[n] = dtr.receive_packed_msg()
 
-        with open(skeleton_data_writer, "a") as file:
-            file.write(f"{time.time()-t0}; {last_packed[n]}\n")
+        skeleton_data_writer.write(f"{time.time()-t0}; {last_packed[n]}\n")
 
         raw_frame = dtr.receive_raw_frames()
-        color_writer.write(raw_frame)
+        color_writer.write(raw_frame, copy=False)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -65,28 +64,35 @@ def record_data(dtrs, skeleton_data_writers, color_writers):
         for n, dtr in enumerate(dtrs):
             if last_packed[n] is None and dtr.socket.poll(50):
                 last_packed[n] = dtr.receive_packed_msg()
-    while running:
-        record_sample(dtrs, skeleton_data_writers, color_writers, last_packed)
+    # Keep the skeleton files open and buffered instead of reopening them on
+    # every 60 Hz sample.
+    skeleton_files = [open(path, "w", buffering=1 << 20)
+                      for path in skeleton_data_writers]
+    try:
+        while running:
+            record_sample(dtrs, skeleton_files, color_writers, last_packed)
+    finally:
+        for file in skeleton_files:
+            file.flush()
+            file.close()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Replay recorded skeleton messages and video frames to the sockets
 # ─────────────────────────────────────────────────────────────────────────────
-@set_rate(30)
+@set_rate(60)
 def stream_data(dtss, skeleton_data_readers, color_readers):
     global stream_cnt, reset
     for dts, skeleton_data_reader, color_reader in zip(dtss, skeleton_data_readers, color_readers):
-        with open(skeleton_data_reader, "r") as file:
-            lines = file.readlines()
-            if stream_cnt >= len(lines):
-                reset = True
-                break
-            skeleton_data_packed = lines[stream_cnt]
-
-            _, _, skeleton_packed, confidence_packed = skeleton_data_packed.split("; ", 3)
-            skeleton = np.array(json.loads(skeleton_packed))
-            confidence = np.array(json.loads(confidence_packed))
-            dts.send_data(skeleton, confidence)
+        skeleton_data_packed = skeleton_data_reader.readline()
+        if not skeleton_data_packed:
+            reset = True
+            return
+        skeleton_data_packed = skeleton_data_packed.rstrip("\n")
+        _, _, skeleton_packed, confidence_packed = skeleton_data_packed.split("; ", 3)
+        skeleton = np.array(json.loads(skeleton_packed))
+        confidence = np.array(json.loads(confidence_packed))
+        dts.send_data(skeleton, confidence)
 
         ret, frame = color_reader.read()
         if ret:
@@ -141,7 +147,6 @@ def main():
 
         dtrs = [DataTransmitter("receiver", n, "SINGLE_CAMERA") for n in range(n_devices)]
         skeleton_data_writers = [os.path.join(skeleton_data_test_dir, f"skeleton_{n}.txt") for n in range(int(n_devices))]
-        [open(skeleton_data_writer, "w") for skeleton_data_writer in skeleton_data_writers]
         color_writers = [VideoRecorder(os.path.join(media_test_dir, f"color_{n}.avi"), "XVID", 60, (848, 480), is_color=True) for n in range(n_devices)]
         print("Recording mode enabled. Press Ctrl+C to stop.")
         record_data(dtrs, skeleton_data_writers, color_writers)
@@ -163,19 +168,29 @@ def main():
         media_test_dir = os.path.join(media_dir, f"test{n_test}")
 
         dtss = [DataTransmitter("sender", n, "SINGLE_CAMERA") for n in range(n_devices)]
-        skeleton_data_readers = [os.path.join(skeleton_data_test_dir, f"skeleton_{n}.txt") for n in range(int(n_devices))]
-        color_readers = [cv2.VideoCapture(os.path.join(media_test_dir, f"color_{n}.avi")) for n in range(n_devices)]
+        skeleton_data_readers = [open(os.path.join(skeleton_data_test_dir, f"skeleton_{n}.txt"), "r")
+                                 for n in range(int(n_devices))]
+        color_paths = [os.path.join(media_test_dir, f"color_{n}.avi") for n in range(n_devices)]
+        color_readers = [cv2.VideoCapture(path) for path in color_paths]
         print("Streaming mode enabled. Press Ctrl+C to stop.")
         try:
             while running:
                 stream_data(dtss, skeleton_data_readers, color_readers)
                 if reset:
                     reset = False
-                    color_readers = [cv2.VideoCapture(os.path.join(media_test_dir, f"color_{n}.avi")) for n in range(n_devices)]
+                    for reader in skeleton_data_readers:
+                        reader.seek(0)
+                    for capture in color_readers:
+                        capture.release()
+                    color_readers = [cv2.VideoCapture(path) for path in color_paths]
                     stream_cnt = 0
         finally:
             for dts in dtss:
                 dts.shutdown()
+            for reader in skeleton_data_readers:
+                reader.close()
+            for capture in color_readers:
+                capture.release()
 
     else:
         raise ValueError(f"Unknown argument: {arg2}")

@@ -183,7 +183,7 @@ class SkeletonTracker:
                 xyz = np.full((len(person), 3), np.nan, dtype=np.float32)
                 conf = np.zeros((len(person)), dtype=np.float32)
                 margin = 15
-                max_dist = 5.0
+                max_dist = 7.0
                 for k, landmark in enumerate(person):
                     u = landmark.x * W
                     v = landmark.y * H

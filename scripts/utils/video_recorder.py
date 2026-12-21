@@ -40,9 +40,9 @@ class VideoRecorder:
     # ─────────────────────────────────────────────────────────────────────────
     # Enqueue a copy of the frame, dropping it when the buffer is full
     # ─────────────────────────────────────────────────────────────────────────
-    def write(self, frame):
+    def write(self, frame, copy=True):
         try:
-            self.q.put_nowait(frame.copy())
+            self.q.put_nowait(frame.copy() if copy else frame)
         except queue.Full:
             pass
 

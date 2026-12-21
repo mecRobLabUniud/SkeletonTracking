@@ -157,7 +157,8 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
                                 std::ref(outfile_p), std::ref(outfile_pd));
 
     // ── Starting main loop ───────────────────────────────────────────────────────
-    const int period_ms = static_cast<int>(dt*1000.0);
+    const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+        std::chrono::duration<double>(dt));
     auto next_time = std::chrono::steady_clock::now();
     const int n_steps = static_cast<int>(nominal_traj.wp.size());
     // for (int i = 0; i <= n_steps-1; ++i) {
@@ -324,7 +325,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             payload.push_back(sample_status);
             transmitters[2]->send_data(payload);
 
-            next_time += std::chrono::milliseconds(period_ms);
+            next_time += period;
             std::this_thread::sleep_until(next_time);
         };
 

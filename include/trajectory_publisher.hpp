@@ -41,8 +41,8 @@ constexpr double TRAJ_STEP = 0.001;
 // Maximum torque rate, mirrors franka::kMaxTorqueRate (Nm/s)
 constexpr double kMaxTorqueRate = 1000.0;
 // How often the commanded trajectory is published to web_interface.py (s).
-// Mirrors the 30 Hz rate used by SkeletonTracking's exec_trajectory.cpp.
-constexpr double TRAJ_PUBLISH_PERIOD = 1.0 / 30.0;
+// Mirrors the 60 Hz skeleton/control pipeline rate.
+constexpr double TRAJ_PUBLISH_PERIOD = 1.0 / 60.0;
 
 
 // ─────────────────────────────────────────────────────────────────────────────

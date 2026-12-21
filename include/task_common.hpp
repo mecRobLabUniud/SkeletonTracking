@@ -27,7 +27,7 @@ control cores.
 // Shared task parameters (identical across main_SSM, main_SSMPFL,
 // main_SSMPFLescape)
 // ─────────────────────────────────────────────────────────────────────────────
-constexpr double rate_hz = 30.0;
+constexpr double rate_hz = 60.0;
 constexpr double dt = 1.0 / rate_hz;
 constexpr double WORKSPACE_RADIUS = 0.9;      // meters, from robot base
 constexpr double ROBOT_ACTIVE_VEL_THRESH = 0.01;  // rad/s (joint velocity norm)

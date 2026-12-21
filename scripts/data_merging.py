@@ -47,7 +47,7 @@ def reshape_structure(skeleton):
 # Receive one frame per camera, align the cameras to a common frame, fuse the
 # markers, smooth them temporally and keep the bone lengths constant
 # ─────────────────────────────────────────────────────────────────────────────
-@set_rate(30)
+@set_rate(60)
 def merging(dtrs, dts):
     skeletons = []
     confidences = []

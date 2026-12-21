@@ -62,7 +62,7 @@ def load_calibration_poses():
 # ─────────────────────────────────────────────────────────────────────────────
 # Receive the current RULA score and emit it to the browser
 # ─────────────────────────────────────────────────────────────────────────────
-@set_rate(30)
+@set_rate(60)
 def send_rula_score():
     try:
         score = dtrs[n_devices+1].receive_rula_score()
@@ -85,7 +85,7 @@ def rula_thread():
 # ─────────────────────────────────────────────────────────────────────────────
 # Receive the merged skeleton, transform it for plotting and emit it
 # ─────────────────────────────────────────────────────────────────────────────
-@set_rate(30)
+@set_rate(60)
 def send_data():
     try:
         # ── Merged skeleton (only when data_merging.py is running) ──────────
@@ -178,7 +178,7 @@ def skeleton_thread():
 # ─────────────────────────────────────────────────────────────────────────────
 # Receive the camera frames and emit each of them to its own stream
 # ─────────────────────────────────────────────────────────────────────────────
-@set_rate(30)
+@set_rate(60)
 def send_frames():
     try:
         frames = [dtr.receive_frames() for dtr in dtrs[0:n_devices]]

@@ -248,6 +248,9 @@ class DataTransmitter:
     # ─────────────────────────────────────────────────────────────────────────
     def setup_shm_receiver(self):
         self.shm = SharedMemoryManager(name=f"shared_image{self.device_id}", size=self.nbytes, create=False, )
+        # Keep a reusable view of the shared-memory frame so frame emission
+        # can encode it directly without copying the whole image first.
+        self._shm_frame = np.ndarray((H, W, C), dtype=np.uint8, buffer=self.shm.buf)
 
 
     # ── Helpers ──────────────────────────────────────────────────────────────
@@ -312,7 +315,9 @@ class DataTransmitter:
     # ─────────────────────────────────────────────────────────────────────────
     @requires("receiver")
     def _receive_frames(self) -> str:
-        return self.cv2_to_b64(self.receive_raw_frames())
+        if self._shm_frame is None:
+            return self.cv2_to_b64(self.receive_raw_frames())
+        return self.cv2_to_b64(self._shm_frame)
 
     # ─────────────────────────────────────────────────────────────────────────
     # Receive and decode the JSON arrays of a message
