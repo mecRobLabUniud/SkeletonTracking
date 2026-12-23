@@ -289,11 +289,13 @@ Trajectory load_trajectory(RobotModel& robot, const std::string& c_dir, int n_tr
             // from the reference configuration.
             Eigen::VectorXd q;
             bool ok = false;
-            if (i > 0) {
-                ok = robot.ComputeIK("panda_link8", T, q_robot.back(), &q);
-            }
+            ok = robot.ComputeIK("panda_link8", T, q_base, &q);
+            
             if (!ok) {
                 ok = robot.ComputeIK("panda_link8", T, q_base, &q);
+                if (i > 0) {
+                    ok = robot.ComputeIK("panda_link8", T, q_robot.back(), &q);
+                }
             }
             if (!ok) {
                 throw std::runtime_error("IK failed for waypoint " + std::to_string(i) +

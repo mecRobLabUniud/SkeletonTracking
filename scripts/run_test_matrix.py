@@ -53,16 +53,16 @@ METRICS = (
     # "T-TIME (s)",
     "R-IDLE (%)",
     "C-ACT (%)",
-    "C-ACT-WS (%)",
-    "R-STOPS (count)",
+    # "C-ACT-WS (%)",
+    # "R-STOPS (count)",
 )
 # Folder names used below results/ for each metric.
 METRIC_FOLDERS = {
     # "T-TIME (s)": "T-TIME",
     "R-IDLE (%)": "R-IDLE",
     "C-ACT (%)": "C-ACT",
-    "C-ACT-WS (%)": "C-ACT-WS",
-    "R-STOPS (count)": "R-STOPS",
+    # "C-ACT-WS (%)": "C-ACT-WS",
+    # "R-STOPS (count)": "R-STOPS",
 }
 CORE_COLORS = {
     "SSM": "#1f77b4",
@@ -482,9 +482,12 @@ def _metric_value(row, metric):
 
 
 def write_surface_plot(path, rows, tests, trajs, cores, metric):
-    """Save a 3D surface-mesh plot with one surface per core."""
+    """Show a 3D surface-mesh plot with one surface per core, then save it."""
     import matplotlib
-    matplotlib.use("Agg")
+    # Keep the default interactive backend when a display is available so the
+    # figure can be shown; only force the headless Agg backend without a GUI.
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.patches import Patch
     import numpy as np
@@ -516,7 +519,7 @@ def write_surface_plot(path, rows, tests, trajs, cores, metric):
 
         if not np.isfinite(Z).any():
             legend_handles.append(Patch(
-                facecolor=color, edgecolor="black", alpha=0.45,
+                facecolor=color, edgecolor="black", alpha=1.0,
                 label="{} (no data)".format(core)))
             continue
 
@@ -525,7 +528,7 @@ def write_surface_plot(path, rows, tests, trajs, cores, metric):
             Y,
             np.ma.masked_invalid(Z),
             color=color,
-            alpha=0.72,
+            alpha=1.0,
             edgecolor="black",
             linewidth=0.3,
             antialiased=True,
@@ -546,6 +549,14 @@ def write_surface_plot(path, rows, tests, trajs, cores, metric):
     if legend_handles:
         ax.legend(handles=legend_handles, loc="upper left", bbox_to_anchor=(1.02, 1.0))
 
+    # Show the figure before saving it. On an interactive backend plt.show()
+    # blocks until the window is closed; on Agg (headless) it is skipped.
+    non_interactive = {
+        "agg", "cairo", "pdf", "pgf", "ps", "svg", "template",
+    }
+    if matplotlib.get_backend().lower() not in non_interactive:
+        plt.show()
+
     fig.savefig(str(path), dpi=150, bbox_inches="tight")
     plt.close(fig)
 
@@ -554,21 +565,11 @@ def write_surface_plot(path, rows, tests, trajs, cores, metric):
 # Save the per-metric CSV files, LaTeX tables and 3D figures
 # ─────────────────────────────────────────────────────────────────────────────
 def write_metric_outputs(out_dir, rows, tests, trajs, cores, combo=None):
+    print(trajs)
     ordered = [rows[key] for key in sorted(rows)]
     for metric in METRICS:
         metric_dir = out_dir / METRIC_FOLDERS[metric]
         write_csv(metric_dir / "summary.csv", ordered, metric)
-        # if combo is not None:
-        #     test, traj = combo
-        #     combo_rows = [
-        #         rows[key] for key in sorted(rows)
-        #         if key[0] == test and key[1] == traj
-        #     ]
-        #     write_csv(
-        #         metric_dir / "csv" / "test{}_traj{}.csv".format(test, traj),
-        #         combo_rows,
-        #         metric,
-        #     )
         write_latex_table(
             metric_dir / "results_table.tex", rows, tests, trajs, cores, metric)
         write_surface_plot(
@@ -625,13 +626,16 @@ def main():
     out_dir = args.output_dir
     cores = list(dict.fromkeys(args.cores))
 
+    tests = parse_int_list(args.tests) if args.tests else discover_tests(ROOT)
+    trajs = parse_int_list(args.trajs) if args.trajs else discover_trajs(ROOT)
+
     if args.latex_only:
         rows = load_results(out_dir)
         rows = {key: row for key, row in rows.items() if key[2] in cores}
         if not rows:
             parser.error("No existing results found in {}".format(out_dir))
-        tests = sorted({key[0] for key in rows})
-        trajs = sorted({key[1] for key in rows})
+        # tests = sorted({key[0] for key in rows})
+        # trajs = sorted({key[1] for key in rows})
         for metric in METRICS:
             metric_dir = out_dir / METRIC_FOLDERS[metric]
             table_path = metric_dir / "results_table.tex"
@@ -642,8 +646,7 @@ def main():
             print("3D figure written to {}".format(figure_path))
         return 0
 
-    tests = parse_int_list(args.tests) if args.tests else discover_tests(ROOT)
-    trajs = parse_int_list(args.trajs) if args.trajs else discover_trajs(ROOT)
+    
     if not tests:
         parser.error("No tests found/selected (looked in data/skeleton_data/test*)")
     if not trajs:
