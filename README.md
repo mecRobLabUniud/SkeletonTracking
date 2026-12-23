@@ -37,7 +37,7 @@ Camera frames are exchanged out-of-band through POSIX shared memory segments nam
 │   ├── minDistance.hpp         # Point/segment geometry primitives
 │   ├── rula_score_computation.hpp
 │   ├── trajectory_utils.hpp    # CSV waypoints + quintic p2p trajectory
-│   ├── trajectory_loader.hpp   # Trajectory sets read from src/trajectories
+│   ├── trajectory_loader.hpp   # Trajectory sets read from data/trajectories
 │   ├── trajectory_publisher.hpp# Publication of the robot state to web_interface.py
 │   ├── skeleton_reader.h       # Reception of the merged skeleton
 │   ├── flag_stop.h             # Safe-Stop decision + robot capsules
@@ -51,15 +51,20 @@ Camera frames are exchanged out-of-band through POSIX shared memory segments nam
 │   ├── main_SSM.cpp            # Safe-Stop-Monitor robot trajectory executor
 │   ├── main_SSMPFL.cpp         # Safe-Stop + Position/Force-Limiting executor
 │   ├── main_SSMPFLescape.cpp   # Safe-Stop + Position/Force-Limiting executor (escape)
-│   ├── trajectory_loader.cpp   # Loader of the trajectory sets in src/trajectories
+│   ├── trajectory_loader.cpp   # Loader of the trajectory sets in data/trajectories
 │   ├── rula_evaluation.cpp     # RULA scoring executable
 │   ├── robot_controller_ros2.cpp # ROBOT_12 stream → FollowJointTrajectory (real robot)
 │   ├── rula_score_computation.cpp
 │   ├── robot_model.cpp
 │   ├── SSMPFL.cpp
-│   ├── trajectory_utils.cpp
+│   └── trajectory_utils.cpp
+├── data/
 │   ├── urdf/panda.urdf         # Franka Panda robot model
-│   └── trajectories/test1/     # Recorded joint trajectories (q/qd/qdd/ref)
+│   ├── trajectories/test1/     # Recorded joint trajectories (q/qd/qdd/ref)
+│   ├── ArUco/                  # ChArUco/ArUco calibration boards
+│   ├── calibration/            # Per-camera calibration transforms
+│   ├── media/                  # Recorded camera videos
+│   └── skeleton_data/          # Recorded skeleton streams
 └── scripts/
     ├── camera_stream.py        # Per-camera skeleton tracking (RealSense)
     ├── data_merging.py         # Multi-camera registration, fusion and smoothing
@@ -104,7 +109,7 @@ This produces the following executables in `build/`:
 
 | Executable            | Purpose                                                            |
 |-----------------------|--------------------------------------------------------------------|
-| `build/main_SSM`      | Safe-Stop-Monitor robot executor: loads the trajectory from `src/trajectories`, receives the merged skeleton and publishes the computed trajectory (only used with `--robot --core SSM`) |
+| `build/main_SSM`      | Safe-Stop-Monitor robot executor: loads the trajectory from `data/trajectories`, receives the merged skeleton and publishes the computed trajectory (only used with `--robot --core SSM`) |
 | `build/main_SSMPFL`   | Safe-Stop + Position/Force-Limiting robot executor (`--core SSMPFL`)  |
 | `build/main_SSMPFLescape` | Safe-Stop + Position/Force-Limiting robot executor with escape (`--core SSMPFLescape`, the default) |
 | `build/rula_evaluation` | Receives the merged skeleton and publishes RULA scores      |
@@ -399,7 +404,7 @@ never the default — run without `--dry-run` to drive the robot.
 | `--gui`     | Launch the web interface (3D scene + camera streams)                |
 | `--test N`  | Test number to stream (only with `--stream`; data in `scripts/data/skeleton_data/testN`) |
 | `--robot`   | Also run the robot simulation (needs a `build/main_*` binary)       |
-| `--traj N`  | Trajectory number for robot execution (only with `--robot`; data in `src/trajectories/testN`) |
+| `--traj N`  | Trajectory number for robot execution (only with `--robot`; data in `data/trajectories/testN`) |
 | `--core C`  | Robot control strategy: `SSM`, `SSMPFL` or `SSMPFLescape` (default `SSMPFLescape`) |
 | `-h, --help`| Show usage                                                          |
 
@@ -446,7 +451,7 @@ If `--test` is omitted with `--stream`, the script prompts for the test number.
 The robot executables are launched as `build/main_<core> <traj_index> <repo_dir>` and are
 wired into the pipeline as follows:
 
-- **Trajectory** — read from `src/trajectories/test<traj_index>/`, which holds the waypoints
+- **Trajectory** — read from `data/trajectories/test<traj_index>/`, which holds the waypoints
   (`p_ref.csv`, Cartesian, or `q_ref.csv`, joint space) and the cumulative time at which each
   waypoint is reached (`t_ref.csv`).
 - **Skeleton** — received over ZeroMQ on the `MERGED_10` topic (port 6010), published by

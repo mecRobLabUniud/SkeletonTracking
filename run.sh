@@ -173,7 +173,7 @@ exec_trajectory="$dir/build/main_$core"
 
 # ── Start the robot trajectory executor, when the robot mode is requested ────
 # The executor takes the trajectory index and the repository root, loads the
-# trajectory from src/trajectories/test<N>/, receives the merged skeleton from
+# trajectory from data/trajectories/test<N>/, receives the merged skeleton from
 # data_merging.py and publishes the computed trajectory to web_interface.py.
 start_robot() {
     if [ "$use_robot" != true ]; then

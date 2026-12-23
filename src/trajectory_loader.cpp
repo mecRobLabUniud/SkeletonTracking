@@ -13,7 +13,7 @@ trajectory_loader.cpp - CSV loader for recorded reference trajectories (Cartesia
 #include <stdexcept>
 #include <iostream>
 
-int n_repeats = 5;
+int n_repeats = 4;
 
 namespace {
 

@@ -37,7 +37,7 @@ main_SSM.cpp - SSM simulation main: replays a nominal trajectory and stops while
 // directory
 // ─────────────────────────────────────────────────────────────────────────────
 int execute_task (int n_traj, const std::filesystem::path& root) {
-    const std::filesystem::path urdf = root / "src" / "urdf" / "panda.urdf";
+    const std::filesystem::path urdf = root / "data" / "urdf" / "panda.urdf";
     if (!std::filesystem::exists(urdf)) {
         throw std::runtime_error("URDF not found: " + urdf.string());
     }
@@ -55,7 +55,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
     // ── Nominal trajectory construction ──────────────────────────────────────
     const std::filesystem::path traj_dir =
-        root / "src" / "trajectories" / ("test" + std::to_string(n_traj));
+        root / "data" / "trajectories" / ("test" + std::to_string(n_traj));
 
     Trajectory nominal_traj;
     try {
@@ -150,7 +150,8 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
 
     std::string last_status;
     int i = 0;
-    while (std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time).count() < timer_sec) {
+    // while (std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time).count() < timer_sec) {
+    while (true) {
         if (r >= static_cast<int>(nominal_traj.wp.size())) break;
 
         const Skeleton skeleton_new = receiveSkeleton(*transmitters[0]);

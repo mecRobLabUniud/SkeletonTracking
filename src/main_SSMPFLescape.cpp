@@ -36,7 +36,7 @@ main_SSMPFLescape.cpp - SSM+PFL with escape main: solves the QP at each step to 
 
 // ── Parameters ──────────────────────────────────────────────────────────────
 const double stopping_time = 0.25;
-const double velocity_PFL = 0.2;
+const double velocity_PFL = 0.4;
 const double pause_after_collision = 1.5;
 constexpr int resume_score_target = 5;
 constexpr int resume_unsafe_penalty = 2;
@@ -52,7 +52,7 @@ bool limited = false;
 // directory
 // ─────────────────────────────────────────────────────────────────────────────
 int execute_task (int n_traj, const std::filesystem::path& root) {
-    const std::filesystem::path urdf = root / "src" / "urdf" / "panda.urdf";
+    const std::filesystem::path urdf = root / "data" / "urdf" / "panda.urdf";
     if (!std::filesystem::exists(urdf)) {
         throw std::runtime_error("URDF not found: " + urdf.string());
     }
@@ -68,12 +68,12 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
     // ── Delay for loading the web interface ─────────────────────────────────
     std::this_thread::sleep_for(std::chrono::seconds(1));
 
-    // The trajectory is read from src/trajectories/test<N>/: the waypoints can
+    // The trajectory is read from data/trajectories/test<N>/: the waypoints can
     // be given in Cartesian coordinates (p_ref.csv) or in joint coordinates
     // (q_ref.csv), and the cumulative times (t_ref.csv) give the duration of
     // every segment.
     const std::filesystem::path traj_dir =
-        root / "src" / "trajectories" / ("test" + std::to_string(n_traj));
+        root / "data" / "trajectories" / ("test" + std::to_string(n_traj));
 
     Trajectory nominal_traj;
     try {
@@ -201,7 +201,8 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
     std::chrono::steady_clock::time_point collision_time;
     bool has_collided = false;
     std::vector<bool> exitflag_hist;
-    while (std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time).count() < timer_sec) {
+    // while (std::chrono::duration<double>(std::chrono::steady_clock::now() - start_time).count() < timer_sec) {
+    while (true) {
         if (r >= static_cast<int>(nominal_traj.wp.size())) break;
 
         const std::vector<Eigen::Vector3d> skeleton_new = receiveSkeleton(*transmitters[0]);
@@ -336,7 +337,6 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
         // ── Trajectory status update ────────────────────────────────────
         size_t slowdown_end = 0;
         if (status == "limited" && last_status != "limited") {
-            g_stop_count.fetch_add(1); 
             if (!limited) {
                 std::cout << "slow_down_trajectory" << std::endl;
                 const Waypoint& current = real_traj.wp[i];
@@ -360,6 +360,7 @@ int execute_task (int n_traj, const std::filesystem::path& root) {
             if (limited) resume_score = 0;
         }  
         else if (status == "collision" && (last_status == "running" || last_status == "limited")) {
+            g_stop_count.fetch_add(1); 
             collision_time = std::chrono::steady_clock::now();
             has_collided = true;
         } 

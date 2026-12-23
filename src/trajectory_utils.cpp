@@ -236,7 +236,7 @@ Trajectory load_trajectory(RobotModel& robot, const std::string& c_dir, int n_tr
 
     // ── Waypoint and time loading ───────────────────────────────────────────
     const fs::path traj_dir =
-        fs::path(c_dir) / "src" / "trajectories" / ("test" + std::to_string(n_traj));
+        fs::path(c_dir) / "data" / "trajectories" / ("test" + std::to_string(n_traj));
 
     // The waypoint format (Cartesian or joint space) is detected from the
     // files that are present in the trajectory directory.
@@ -561,22 +561,6 @@ size_t slow_down_trajctory(Trajectory& traj, RobotModel& robot,
         q_robot_temp.push_back(q_robot[i]);
     }
 
-    
-
-    // std::cout << std::endl;
-    // std::cout << "t_robot: ";
-    // for (const auto& t : t_robot) {
-    //     std::cout << t << " ";
-    // }
-    // std::cout << std::endl;
-    // std::cout << std::endl;
-
-
-    // ── Re-time every remaining segment to run at constant peak velocity PFL ─
-    // From the slow-down point on, stretch/compress each segment so its peak
-    // joint velocity equals velocity_PFL, until the end of the trajectory.
-    // A zero-end-velocity quintic over time T has peak velocity 15*d/(8*T) per
-    // joint (d = joint displacement), hence T = 15*max|dq|/(8*velocity_PFL).
     double t_accum = t_stop + stop_duration;  // time at q_robot[ins + 1]
     for (size_t i = ins + 1; i + 1 < q_robot_temp.size(); ++i) {
         const Eigen::VectorXd dq = q_robot_temp[i + 1] - q_robot_temp[i];
@@ -595,8 +579,11 @@ size_t slow_down_trajctory(Trajectory& traj, RobotModel& robot,
     // Velocity the robot keeps after the slow-down: same direction as the
     // current motion, with magnitude equal to velocity_PFL.
     Eigen::VectorXd v_slow = Eigen::VectorXd::Zero(qd_stop_c.size());
-    if (vd_norm > 1e-9) {
+    if (vd_norm > 1e-9 && vd_norm > velocity_PFL) {
         v_slow = qd_stop_c * (velocity_PFL / vd_norm);
+    }
+    else if (vd_norm <= velocity_PFL) {
+        v_slow = qd_stop_c;
     }
     Eigen::VectorXd a_slow = Eigen::VectorXd::Zero(qd_stop_c.size());
     clamp_derivatives(v_slow, a_slow);

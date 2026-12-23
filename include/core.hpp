@@ -52,6 +52,8 @@ const double MAX_HUMAN_SPEED = 1.6;    // m/s
 const double Qpj = 70.0;
 const double Qpt = 1.0;
 const double Qv = 0.08;
+const int n = 7;
+const float gain_factor = 50.0;
 
 
 // ─────────────────────────────────────────────────────────────────────────────

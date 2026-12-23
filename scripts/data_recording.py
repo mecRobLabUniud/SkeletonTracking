@@ -26,7 +26,7 @@ running = True
 stream_cnt = 0
 n_devices = 0
 reset = False
-rec_timer = 60.0  # seconds
+rec_timer = 120.0  # seconds
 script_dir = os.path.dirname(os.path.abspath(__file__))
 data_dir = os.path.join(script_dir, "..", "data")
 os.makedirs(data_dir, exist_ok=True)
@@ -60,7 +60,7 @@ def record_data(dtrs, skeleton_data_writers, color_writers):
     last_packed = [None] * len(dtrs)
 
     t_timer = time.time()
-    while time.time() - t_timer < 2.0:
+    while time.time() - t_timer < 4.0:
         pass
     print("Recording started")
 

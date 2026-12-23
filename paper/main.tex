@@ -1,7 +1,9 @@
 % Draft manuscript based on the Springer LNCS LaTeX2e package
 % (Proceedings package version 2.25 of 2026/09/03).
-% State-of-the-art/related work and experimental results are intentionally
-% omitted at this stage; technical sections are populated.
+% The front end is summarised in one section because it is documented in
+% earlier work; the manuscript focuses on robot algorithms and their comparison.
+% State-of-the-art related work and experimental results are omitted at this
+% stage.
 %
 \documentclass[runningheads]{llncs}
 %
@@ -16,9 +18,9 @@
 %
 \begin{document}
 %
-\title{A Multi-Camera Skeleton Tracking and Safety-Aware Robot Control Framework for Human--Robot Collaboration}
+\title{Safety-Aware Robot Control for Human--Robot Collaboration: From Braking Monitors to Constrained QP Escape}
 %
-\titlerunning{Skeleton Tracking and Safety-Aware Robot Control}
+\titlerunning{Safety-Aware Robot Control for Human--Robot Collaboration}
 %
 % TODO: replace author names, affiliations and ORCIDs.
 \author{First Author\inst{1}\orcidID{0000-0000-0000-0000} \and
@@ -33,24 +35,24 @@ University of Udine, Udine, Italy\\
 \maketitle
 %
 \begin{abstract}
-This paper describes a real-time framework for human--robot collaboration
-coupling multi-camera 3D skeleton tracking, online ergonomic assessment, and
-safety-aware robot control. Calibrated RGB-D observations are processed by
-MediaPipe, lifted to 3D with depth, fused into a 21-point skeleton, smoothed,
-and stabilised to preserve bone lengths. The skeleton feeds an online Rapid
-Upper Limb Assessment (RULA) module and a safety layer built on capsule models
-of a Franka Panda, segment-to-segment distance queries, and quintic
-joint-space trajectories obtained by continuous damped-least-squares inverse
-kinematics. Three strategies run in the same 60\,Hz pipeline: a Safe-Stop
-Monitor (SSM), SSM with position/force-limiting feasibility checking (SSM+PFL),
-and SSM+PFL with a constrained quadratic program that lets the robot escape
-the nominal path when the human enters the safety envelope. Processes
-communicate over ZeroMQ and POSIX shared memory, supporting replay, 3D browser
-visualisation, and optional real-robot control.
+This paper compares three safety-aware control cores for a Franka Panda
+manipulator operating near a human observed by a multi-camera skeleton-tracking
+front end. The perception and ergonomic stages are summarised because they are
+documented in prior work; the contribution is the formulation and comparison of
+the robot-side algorithms on a shared kinematic and trajectory stack. Nominal
+motion is reconstructed by adaptive damped-least-squares inverse kinematics and
+quintic joint-space interpolation with online stop, slow-down, and resume
+segments. Safety is expressed through capsule geometry, braking-distance radii,
+and linearised clearance constraints. We formulate a reactive Safe-Stop Monitor
+(SSM), an SSM with position/force-limiting feasibility checking (SSM+PFL), and
+an SSM+PFL core that solves a constrained quadratic program (QP) at every step
+and can deviate from the nominal trajectory to escape an approaching human.
+Their decision variables, constraint handling, computational structure, state
+machines, and qualitative safety properties are compared, showing how the
+formulations trade reactivity and recall for prediction and replanning.
 
-\keywords{Human--robot collaboration \and Skeleton tracking \and Multi-camera
-fusion \and Ergonomic assessment \and Safe-Stop Monitor \and Safe robot
-control.}
+\keywords{Human--robot collaboration \and Safe robot control \and Safe-Stop
+Monitor \and Quadratic programming \and Constrained trajectory execution.}
 \end{abstract}
 %
 % TODO: add Related Work / state of the art section here.
@@ -58,201 +60,77 @@ control.}
 \section{Introduction}
 \label{sec:intro}
 
-Collaborative cells require a continuous representation of the human operator
-while the robot executes its task: position and posture matter for safety,
-because contact must be avoided, and for ergonomics, because the task should
-not impose excessive postural load. Perception, ergonomic evaluation, and
-safety-critical motion generation must therefore run in one real-time loop.
+Safety in human--robot collaboration is a closed-loop problem: the robot must
+execute its task while maintaining a certified separation from a human whose
+position and velocity are uncertain and time-varying. A common engineering
+approach is to monitor a nominal trajectory and stop when the estimated
+braking envelope intersects the human. This is simple and conservative, but
+it turns every safety intervention into a stop-and-resume event and does not
+exploit the robot's redundancy to move away from the operator. A stronger
+alternative is to include the safety condition in the motion-generation
+problem itself, so that the robot can slow down, deviate, and return to the
+task without necessarily stopping.
 
-This paper presents the \textsc{SkeletonTracking} framework for a Franka Emika
-Panda manipulator. Its contributions are (i) a multi-camera RGB-D front end
-with two-phase calibration, robust fusion, temporal filtering, and bone-length
-stabilisation; (ii) a shared 21-point skeleton used by visualisation, safety,
-and ergonomics; (iii) an online RULA calculator; (iv) a capsule-based robot
-and human model with segment distance and braking-distance safety radii;
-(v) quintic trajectory generation with continuation-seeded inverse kinematics
-(IK); and (vi) three control cores for reactive stopping, feasibility
-monitoring, and constrained quadratic-programming (QP) replanning.
+This paper studies the algorithmic layer of such a system on a shared
+Franka Panda stack. The perception front end (multi-camera calibration,
+MediaPipe lift, robust fusion, smoothing, bone-length stabilisation, and
+online RULA scoring) is only summarised in Section~\ref{sec:frontend}
+because those components are described in separate work. The contributions
+are concentrated on the robot side:
+(i) a continuous inverse-kinematics and quintic trajectory representation
+that supports nominal playback and online re-timing;
+(ii) a braking-radius safety monitor based on robot capsules and
+segment-to-segment distance;
+(iii) a linearised per-link constraint model used both as a feasibility test
+and as the inequality set of a per-step QP; and
+(iv) a qualitative and structural comparison of three control cores---
+reactive SSM, feasibility-checking SSM+PFL, and QP-based SSM+PFL+escape---
+including their state machines, computational costs, and guarantees.
 
-Section~\ref{sec:architecture} describes the architecture and data model,
-Section~\ref{sec:perception} acquisition and fusion, Section~\ref{sec:rula}
-ergonomic scoring, Section~\ref{sec:robot} the robot model, IK, and
-trajectories, Section~\ref{sec:control} the control cores, and
-Section~\ref{sec:implementation} the implementation infrastructure.
+Section~\ref{sec:robot} details the robot model and trajectory generation.
+Section~\ref{sec:safety} derives the safety quantities and linearised
+constraints. Section~\ref{sec:cores} formulates the three cores, and
+Section~\ref{sec:comparison} compares them. Section~\ref{sec:metrics}
+summarises the evaluation infrastructure and metrics.
 % TODO: add Experimental Results and a Discussion/Conclusion section here.
 
-\section{System Architecture}
-\label{sec:architecture}
+\section{Front End in Brief}
+\label{sec:frontend}
 
-The framework consists of loosely coupled processes on one Linux workstation.
-Python processes implement camera acquisition, skeleton processing, replay,
-and browser visualisation; C++17 processes implement RULA evaluation, robot
-kinematics, safety checks, and trajectory control. Processes exchange messages
-over ZeroMQ PUB/SUB sockets with fixed topic/port mapping and images through
-POSIX shared-memory segments \texttt{shared\_image}$n$ of size
-$480\times848\times3$ bytes. Conflated subscriptions ensure each consumer
-always reads the newest sample instead of accumulating queue latency.
+The robot receives a fused 21-point 3D skeleton at 60\,Hz. In the existing
+pipeline, calibrated RGB-D cameras are expressed in a common ArUco marker
+frame, MediaPipe landmarks are lifted to 3D using local depth medians, and
+multi-camera observations are fused by a confidence-weighted robust median
+rule; the skeleton is then filtered and stabilised to preserve bone lengths.
+The 21-point skeleton is converted into 14 body segments used by the safety
+layer, while an online RULA process consumes the same stream and publishes
+ergonomic scores. The present paper treats this skeleton and its segment radii
+as the sensing interface and does not repeat the perception, calibration, or
+RULA details. Data and commands use ZeroMQ topics with conflated subscriptions
+and POSIX shared memory for images; all robot algorithms run in the same
+60\,Hz loop as this stream.
 
-Table~\ref{tab:topics} lists the topics. Per-camera topics carry 33-landmark
-pose and confidence vectors; the merging process publishes the 21-point
-skeleton on \texttt{MERGED\_10} for RULA, the robot cores, and the web
-interface. The cores publish capsule endpoints and joint states on
-\texttt{ROBOT\_12} and trajectory references, actual positions, and motion
-status on \texttt{TRAJDATA\_14}. An optional ROS~2 bridge consumes
-\texttt{ROBOT\_12} to command the real controller.
-
-\begin{table}
-\caption{ZeroMQ topics. Ports are fixed; senders bind PUB sockets and
-receivers connect conflated SUB sockets.}\label{tab:topics}
-\centering
-\small
-\begin{tabular}{@{}llll@{}}
-\toprule
-Topic & Port & Producer & Main consumers\\
-\midrule
-\texttt{SINGLE\_CAMERA\_}$n$ & $6000+n$ & cameras / replay & merging, raw view\\
-\texttt{MERGED\_10} & 6010 & data merging & RULA, robot cores, web UI\\
-\texttt{RULA\_11} & 6011 & RULA evaluation & web UI\\
-\texttt{ROBOT\_12} & 6012 & robot core & web UI, ROS~2 bridge\\
-\texttt{DISTANCE\_13} & 6013 & robot core & web UI\\
-\texttt{TRAJDATA\_14} & 6014 & robot core & web UI\\
-\texttt{WAYPOINT\_15} & 6015 & robot core & waypoint bridge\\
-\bottomrule
-\end{tabular}
-\end{table}
-
-The pipeline runs at 60\,Hz ($\Delta t=1/60$\,s). In live mode each RealSense
-camera runs acquisition and inference threads while the merging process aligns
-timestamps in a fixed 60\,Hz loop. In replay mode recorded skeleton messages
-and colour videos are streamed at the same rate, making evaluation reproducible
-without cameras; the web interface displays the merged skeleton or each
-camera's aligned skeleton.
-
-\subsection{Camera Calibration}
-\label{sec:calibration}
-
-All cameras are expressed in the frame of ArUco marker~34 ($6\times6$
-dictionary, 143\,mm side) via two-phase ChArUco calibration using a
-$7\times5$ board (54\,mm squares, 41\,mm markers). In phase one, one camera
-observes the board and marker~34, and OpenCV estimates camera-from-board and
-camera-from-marker poses to recover the rigid board-to-marker transform. In
-phase two, each camera observes only the board; its camera-to-marker transform
-is the board-to-marker transform composed with the inverse camera-from-board
-pose, saved as a $4\times4$ homogeneous matrix \texttt{pose\_<serial>.txt}.
-Several detections are averaged: translations component-wise, rotations by
-summing rotation matrices and projecting onto $SO(3)$ via singular-value
-decomposition. At runtime the transform is applied to every 3D keypoint, so
-\texttt{MERGED\_10} is already in a common frame.
-
-\section{Human Pose Acquisition and Fusion}
-\label{sec:perception}
-
-\subsection{Per-Camera 3D Keypoints}
-
-Each Intel RealSense camera provides synchronised colour and depth streams at
-848$\times$480 and 60\,fps. A MediaPipe pose landmarker extracts 33 landmarks
-from colour. For each landmark inside a 15\,px image margin, the colour pixel
-is mapped to depth using depth--colour extrinsics and intrinsics, and a robust
-depth is taken as the median of valid samples in a $13\times13$ pixel
-neighbourhood within $[0.05,7.0]$\,m. The 3D point is obtained by deprojecting
-with that depth and the colour intrinsics; MediaPipe visibility is retained as
-confidence.
-
-Per-camera temporal filtering applies a One Euro filter to each coordinate.
-For time step $t_e$ and cutoff frequency $f_c$, the smoothing factor is
-\begin{equation}
-  \alpha(t_e,f_c)=\frac{2\pi f_c t_e}{2\pi f_c t_e + 1}, \qquad
-  f_c = f_{c,\min}+\beta\left|\hat{\dot{x}}\right|.
-  \label{eq:oneeuro}
-\end{equation}
-The derivative is low-pass filtered with cutoff $f_d=1$\,Hz. A joint is valid
-when confidence is at least 0.5 and all coordinates are finite; during short
-occlusions the last valid value is held for up to 0.5\,s, after which the joint
-is marked missing, avoiding false geometry from interpolating long occlusions.
-
-\subsection{Robust Multi-Camera Fusion}
-
-At each 60\,Hz tick the merging node receives one 33-point skeleton and
-confidence vector per camera. For each joint, observations with confidence
-below 0.5 or non-finite coordinates are discarded and the rest are weighted by
-$w_k=c_k^2$. With at least three observations, a robust step computes the
-component-wise median, rejects points farther than 0.35\,m from it, and fuses
-the remaining observations by weighted averaging,
-\begin{equation}
-  \hat{p}_j = \frac{\sum_k w_k p_{j,k}}{\sum_k w_k}.
-  \label{eq:fusion}
-\end{equation}
-Fused confidence is the square root of the maximum weight, i.e.\ the maximum
-original confidence. With fewer than three observations all valid ones are
-averaged. A stateful alternative uses one six-dimensional constant-velocity
-Kalman filter per joint with a Mahalanobis innovation gate and re-seeding after
-a 0.5\,s dropout; the default is robust fusion.
-
-After fusion, a temporal smoother and a bone-length stabiliser run. The
-smoother applies independent One Euro filters per coordinate with
-$f_{c,\min}=0.5$\,Hz and $\beta=0.2$, holds the last valid sample for 0.3\,s
-during dropouts, and resets a filter when a joint reappears after more than
-0.5\,s. The stabiliser keeps a rolling median length for each rigid bone of
-the 33-point topology (excluding face landmarks), accepting estimates in
-$[0.005,1.5]$\,m and refreshing every five frames. Given target lengths
-$\ell_{ab}$, it runs 12 iterations of symmetric distance projection: for each
-valid bone $(a,b)$ with vector $d=p_b-p_a$ and norm $\|d\|$, the correction
-\begin{equation}
-  \Delta = \frac{1}{2}\frac{\|d\|-\ell_{ab}}{\|d\|}\,d
-  \label{eq:bone}
-\end{equation}
-is added to $p_a$ and subtracted from $p_b$. The centroid of valid joints is
-restored after projection to prevent global drift.
-
-\subsection{Compact 21-Point Skeleton}
-
-The 33 MediaPipe landmarks are converted to a 21-point layout shared by
-rendering, RULA, and safety: two head points (top and bottom, extrapolated
-from face landmarks), shoulders, elbows, wrists, averaged hands, upper/lower
-torso, hips, knees, ankles, heels, and feet. Indices follow the C++ convention:
-0 head, 1--6 upper limbs, 7--8 hands, 9--10 torso, 11--16 hips/knees/ankles,
-and 17--20 heels/feet. Missing landmarks propagate as NaN and geometry queries
-skip segments with a NaN endpoint.
-
-\section{Online Ergonomic Assessment}
-\label{sec:rula}
-
-The RULA process consumes \texttt{MERGED\_10} and publishes right and left
-grand scores on \texttt{RULA\_11} at 60\,Hz, reproducing the standard lookup
-procedure on the 21-point skeleton. Group~A combines upper-arm, lower-arm,
-wrist, and wrist-twist scores: upper-arm flexion is the angle between the
-upper-arm vector and downward trunk, lower-arm score derives from elbow
-flexion, and wrist score from wrist flexion; the four indices address a
-$4\times2\times4\times2$ table. Group~B combines neck, trunk, and leg scores
-through a $4\times5\times2$ table, measuring neck and trunk flexion against
-world vertical and checking knee balance for the leg score. The grand score
-uses the standard $8\times7$ group-A/group-B table. Sustained postures are
-tracked with a muscle-use increment when a score stays above threshold for
-more than 5\,s. Optional flags cover raised shoulder, abducted upper arm,
-supported arm, midline crossing, wrist deviation, neck/trunk twist or side
-bend, repeated action, and external force; in the current replay
-configuration these flags and force scores are zero, so published values are
-posture-and-duration RULA scores for the right and left sides.
-
-\section{Robot Model and Trajectory Generation}
+\section{Robot Model, Inverse Kinematics, and Trajectories}
 \label{sec:robot}
 
 \subsection{Kinematics and Capsule Geometry}
 
-The Franka Emika Panda is loaded from \texttt{panda.urdf} with Pinocchio. The
-wrapper provides forward kinematics, frame poses, world-aligned geometric
-Jacobians, and a finite-difference Jacobian derivative with step $10^{-6}$.
-Joint limits are listed in Table~\ref{tab:limits}. The manipulator is
-approximated by four capsules derived from link frames: base to
-\texttt{panda\_link1}, \texttt{panda\_link2} to \texttt{panda\_link3},
-\texttt{panda\_link4} to \texttt{panda\_link5}, and \texttt{panda\_link7} to
-\texttt{panda\_link8}, with radii $(0.085,0.085,0.06,0.065)$\,m. The human is
-represented by 14 bone segments on the 21-point skeleton with safety radii
-from 0.14\,m for the head to 0.05--0.17\,m for other regions.
+The Panda is loaded from \texttt{panda.urdf} with Pinocchio. The wrapper
+exposes forward kinematics, frame poses, world-aligned geometric Jacobians,
+and a finite-difference Jacobian derivative with perturbation $10^{-6}$.
+Table~\ref{tab:limits} lists the joint position, velocity, and acceleration
+limits used by all control cores. Four capsules approximate the manipulator:
+from the base to \texttt{panda\_link1}, from \texttt{panda\_link2} to
+\texttt{panda\_link3}, from \texttt{panda\_link4} to \texttt{panda\_link5},
+and from \texttt{panda\_link7} to \texttt{panda\_link8}, with radii
+$(0.085,0.085,0.06,0.065)$\,m. The human is represented by the 14 bones of
+the 21-point skeleton with safety radii from 0.14\,m for the head to
+0.05--0.17\,m for other segments.
 
 \begin{table}
-\caption{Kinematic and dynamic limits of the Panda. Velocity and acceleration
-bounds are symmetric; position bounds are per joint.}\label{tab:limits}
+\caption{Kinematic and dynamic limits of the Panda used by the control cores.
+Velocity and acceleration bounds are symmetric; position bounds are per
+joint.}\label{tab:limits}
 \centering
 \small
 \begin{tabular}{@{}lrrrrrrr@{}}
@@ -267,21 +145,15 @@ $|\ddot q|_{\max}$ (rad/s$^2$) & 15 & 7.5 & 10 & 12.5 & 15 & 20 & 20\\
 \end{tabular}
 \end{table}
 
-The minimum human--robot distance is computed between every robot capsule
-centreline and every valid human bone segment. The segment-to-segment routine
-solves the clamped two-line parameter problem and returns the distance, the
-closest points, and the indices of the closest pair, which are also written to
-the log XML. All safety monitors use this query.
+\subsection{Continuous Inverse Kinematics}
 
-\subsection{Waypoint Loading and Continuous Inverse Kinematics}
-
-A trajectory consists of a waypoint CSV and a cumulative-time CSV. The
-waypoint file holds Cartesian positions (\texttt{p\_ref.csv}) or seven joint
-coordinates (\texttt{q\_ref.csv}), detected from the column count. For
-Cartesian waypoints the orientation is fixed to the downward rotation
-$\mathrm{diag}(1,-1,-1)$ and only position is used. Each waypoint is converted
-to a configuration by an adaptive Levenberg--Marquardt solver on the pose-error
-twist $e=\log_6(T_{\mathrm{current}}^{-1}T_{\mathrm{target}})$:
+A trajectory set provides waypoints in Cartesian or joint space and a
+cumulative-time vector; the format is detected from the file columns. For
+Cartesian waypoints, the end-effector orientation is fixed to the
+downward-facing rotation $\mathrm{diag}(1,-1,-1)$ and only the position is
+taken from the file. Each Cartesian waypoint is solved by an adaptive
+Levenberg--Marquardt (LM) iteration on the pose-error twist
+$e=\log_6(T_{\mathrm{current}}^{-1}T_{\mathrm{target}})$:
 \begin{equation}
   \Delta q = J^T\!\left(JJ^T+\lambda I\right)^{-1}e
             + \gamma P_{\mathrm{null}}(q_{\mathrm{seed}}-q),
@@ -289,190 +161,332 @@ twist $e=\log_6(T_{\mathrm{current}}^{-1}T_{\mathrm{target}})$:
   P_{\mathrm{null}}=I-J^T\!\left(JJ^T+\lambda I\right)^{-1}J,
   \label{eq:ik}
 \end{equation}
-with nullspace gain $\gamma=0.05$. Damping $\lambda$ adapts every iteration: a
-step reducing pose error is accepted and halves $\lambda$, whereas a rejected
-step increases it tenfold. Steps are capped in infinity norm at 0.3\,rad and
-configurations are clamped to joint limits. Seeding each waypoint with the
-previous solution and falling back to the reference configuration if
-continuation fails keeps redundant joints on the same branch, yielding a
-continuous reconstruction even near wrist/elbow singularities.
+where $J$ is the local-frame Jacobian and $\gamma=0.05$. The second term
+projects the pull toward the seed configuration onto the damped nullspace,
+so redundant joints do not drift while the task error is corrected. Damping
+$\lambda$ is adapted at each iteration: a step that lowers the pose error is
+accepted and halves $\lambda$, otherwise $\lambda$ is multiplied by ten. The
+joint update is integrated and clamped to the limits in
+Table~\ref{tab:limits}, and the infinity-norm step is capped at 0.3\,rad.
+Seeding the next waypoint with the previous solution (and falling back to the
+reference configuration when continuation fails) keeps consecutive solutions
+on the same branch. This is the key mechanism that turns a sequence of
+Cartesian waypoints into a continuous joint-space trajectory near
+wrist/elbow singularities without violating joint limits.
 
-\subsection{Quintic Trajectory Assembly}
+\subsection{Quintic Trajectory Assembly and Online Re-timing}
 
-Between waypoints, joint motion is interpolated by a quintic polynomial with
-prescribed endpoint positions, velocities, and accelerations, sampled at
-60\,Hz. Endpoint derivatives at sparse waypoints are estimated by quadratic
-interpolation through neighbouring waypoints and clamped to 0.3 times velocity
-limits and 0.1 times acceleration limits; this avoids forcing a full stop at
-every recorded waypoint and keeps $q$, $\dot q$, and $\ddot q$ continuous
-across segments. End-effector position and linear velocity follow from forward
+Between consecutive waypoints each joint is interpolated by a quintic
+polynomial with prescribed endpoint positions, velocities, and accelerations.
+Endpoint derivatives at sparse waypoints are estimated by quadratic
+interpolation through neighbouring waypoints and clamped to $0.3$ times the
+velocity limits and $0.1$ times the acceleration limits. This avoids forcing
+a full stop at every recorded waypoint and keeps $q$, $\dot q$, and $\ddot q$
+continuous across segment boundaries. The polynomial is sampled at 60\,Hz;
+end-effector position and linear velocity are computed from forward
 kinematics and the Jacobian.
 
-The same representation supports nominal playback and online replanning. A
-slow-down trajectory decelerates current motion to a constant joint-velocity
-ceiling, re-times remaining segments so their peak quintic velocity equals the
-ceiling (for a zero-end-velocity quintic segment of duration $T$ and
-displacement $\Delta q$, peak velocity is $15\Delta q/(8T)$), and inserts the
-modified waypoints into the nominal timeline. Emergency stops insert a quintic
-braking segment to zero velocity and hold, while resume segments start from
-current position, velocity, and acceleration and rejoin the nominal sequence.
+The same representation supports online modification of the nominal timeline.
+A slow-down trajectory decelerates the current state to a constant joint-speed
+ceiling $v_{\mathrm{PFL}}$ by re-timing all remaining segments: for a quintic
+segment of duration $T$ with zero endpoint velocities and maximum joint
+displacement $\Delta q$, the peak speed is $15\Delta q/(8T)$, so replacing
+$T$ by $15\Delta q/(8\,v_{\mathrm{PFL}})$ caps the segment speed. Emergency
+stops insert a quintic braking segment from the current state to zero
+velocity and hold the configuration; resume segments start from the current
+position, velocity, and acceleration and rejoin the nominal waypoint
+sequence. The ability to rebuild the future timeline from an arbitrary state
+is what lets the cores below intervene at 60\,Hz without discontinuities.
 
-\section{Safety Monitors and Control Cores}
-\label{sec:control}
+\section{Safety Model and Linearised Constraints}
+\label{sec:safety}
 
-All three cores run the same 60\,Hz loop, receive the merged skeleton, track
-the nominal trajectory sample for current progress, and publish capsule
-endpoints, joint states, and trajectory status. They differ in how they
-compute allowed motion and when they declare the robot \emph{limited} or
-\emph{collision}.
+\subsection{Segment Distance and Braking Radii}
 
-\subsection{SSM: Safe-Stop Monitoring}
-\label{sec:ssm}
+The closest human--robot pair is computed between the four robot capsule
+centrelines and the 14 valid human bone segments. The segment-to-segment
+query solves the clamped two-line closest-point problem and returns the
+distance, the closest points, and the pair indices; missing (NaN) human
+points are skipped. This distance is logged and used by the collision
+predicates.
 
-The Safe-Stop Monitor computes a braking-distance safety radius per robot
-capsule. The stopping duration $T_{\mathrm{stop}}$ can be obtained from a
-nonlinear program minimising feasible braking time under joint position,
-velocity, acceleration, jerk, torque, and torque-rate limits, with a smooth
-friction-torque approximation solved by CasADi/IPOPT and warm-started from the
-previous duration. Given $T_{\mathrm{stop}}$, each joint follows a quintic
-braking polynomial from current configuration, velocity, and acceleration to
-rest. Human displacement during the stop is bounded by
+For each capsule, the Safe-Stop Monitor computes a braking safety radius.
+The stopping duration $T_{\mathrm{stop}}$ can be obtained from a nonlinear
+program that minimises braking time under joint position, velocity,
+acceleration, jerk, torque, and torque-rate limits, with a smooth
+sigmoid/Stribeck friction-torque model inside a CasADi/IPOPT formulation
+warm-started from the previous duration. Given $T_{\mathrm{stop}}$, every
+joint follows a quintic polynomial from its current position, velocity, and
+acceleration to rest at the same position with zero velocity and
+acceleration. The braking trajectory is sampled every 5\,ms. For capsule
+$i$, the maximum surface endpoint velocity projected toward the human is
+evaluated along the trajectory; the reaction displacement is
+$S_{r,i}=v_{i,\max}(0)T_{\mathrm{react}}$ with $T_{\mathrm{react}}=0.016$\,s,
+and the braking displacement $S_{s,i}$ is the trapezoidal integral of the
+projected velocity. The human displacement during the stop is bounded by
 \begin{equation}
   S_h = v_{h,\max}\left(T_{\mathrm{react}}+T_{\mathrm{stop}}\right),
   \qquad v_{h,\max}=1.6~\mathrm{m/s},
   \label{eq:sh}
 \end{equation}
-with reaction time $T_{\mathrm{react}}=0.016$\,s (a 0.05\,s variant exists in
-the standalone header). For each capsule $i$, the maximum endpoint velocity
-toward the human over the braking trajectory is evaluated at 5\,ms sampling;
-reaction displacement is $S_{r,i}=v_{i,\max}(0)T_{\mathrm{react}}$ and braking
-displacement $S_{s,i}$ is the trapezoidal velocity integral. The total radius
-is
+and the total safety radius is
 \begin{equation}
   r_{\mathrm{sw},i} = r_{v,i} + S_h + S_{r,i} + S_{s,i} + C_{\mathrm{si}},
   \label{eq:rsw}
 \end{equation}
-where $r_{v,i}$ is the capsule radius and $C_{\mathrm{si}}$ a clearance offset
-(zero currently). Collision for the closest pair is declared when
-$d_{\min} < R_{\mathrm{SW},H}(j_h)+r_{\mathrm{sw}}(j_r)$. On a new collision the
-core inserts braking and hold into the nominal timeline, counts a stop event,
-and replays it; while collision persists it holds, and after the obstacle
-clears it resumes the remaining trajectory from the new state.
+where $r_{v,i}$ is the capsule radius and $C_{\mathrm{si}}$ a clearance
+offset (zero in the current configuration). The monitor declares a collision
+when the closest distance satisfies
+$d_{\min} < R_{\mathrm{SW},H}(j_h)+r_{\mathrm{sw}}(j_r)$, i.e.\ when the
+braking trajectory of the robot could reach the human within the reaction
+plus braking window.
+
+\subsection{Predicted Obstacles and Per-Link Inequalities}
+\label{sec:constraints}
+
+The feasibility and QP cores use a finer, prediction-based constraint model.
+For each of the first 11 valid skeleton points (a missing point in either of
+two frames is skipped), the current position is extrapolated by the measured
+frame-to-frame velocity $v_{o,j}$ over one control step,
+$r_{o,j}=p_j+\Delta t\,v_{o,j}$, and assigned a speed-dependent safety
+distance $\delta_j$. In the implemented parameterisation the latter combines
+a pair-specific clearance table $\bar d_{r,j}$ and the relative approach
+budget,
+\begin{equation}
+  \delta_j = 1.5\,\bar d_{r,j}
+             + \left(\|v_{o,j}\| - v_{\mathrm{PFL}}\right)T_{\mathrm{stop}},
+  \label{eq:delta}
+\end{equation}
+with $v_{\mathrm{PFL}}=0.2$\,m/s and $T_{\mathrm{stop}}=0.25$\,s.
+
+For a robot segment with endpoints $r_a(q)$ and $r_c(q)$, let
+$s=\mathrm{minsSSM}(r_a,r_c,r_o,\delta)$ be the clearance from the safety
+cylinder of radius $\delta/2$ around the segment to the obstacle point. The
+core checks five consecutive link pairs (2--3, 3--4, 4--5, 5--7, and 7--8),
+using both endpoints of each pair, which yields $10$ inequality rows per
+obstacle. Linearising the clearance condition with
+$\dot r=J\dot q$ and $\ddot r=J\ddot q+\dot J\dot q$ over one step gives a
+row of the form $A_k\ddot q\le b_k$:
+\begin{equation}
+  A_k = \frac{\partial}{\partial\ddot q}
+        \left(r_{\mathrm{end}}^{+}-r_o\right),
+  \qquad
+  b_k = \frac{g}{T_{\mathrm{stop}}}\!\left(s^2-\frac{\delta^2}{4}\right)
+        - A_k\dot q - \Delta t\,(\cdots),
+  \label{eq:row}
+\end{equation}
+where $g=5$ scales the clearance margin, the omitted term is the explicit
+$\Delta t$ contribution of $\dot J\dot q$ and the obstacle velocity, and the
+endpoint rows are assembled for $r_a$ and $r_c$ separately. The same
+linearisation is used in the feasibility test and as the hard inequality set
+of the QP, ensuring that all cores share the same safety model.
+
+Joint bounds for a step are obtained by projecting the position, velocity,
+and acceleration limits onto $\ddot q$:
+\begin{equation}
+  \ddot q_{\mathrm{lb}} = \max\!\left\{
+    \frac{2(q_{\min}-q-\Delta t\dot q)}{\Delta t^2},\
+    \frac{\dot q_{\min}-\dot q}{\Delta t},\
+    \ddot q_{\min}\right\},
+  \label{eq:lb}
+\end{equation}
+with the corresponding component-wise minimum for the upper bound
+$\ddot q_{\mathrm{ub}}$. This box constraint keeps the joint state inside the
+kinematic limits under the second-order prediction used below.
+
+\section{Control Cores}
+\label{sec:cores}
+
+All three cores run the same 60\,Hz loop, receive the merged skeleton, track
+the nominal sample for the current progress, play waypoints by publishing
+joint and Cartesian states, and expose a status string. They differ in the
+decision variable and in when a safety intervention is triggered.
+
+\subsection{SSM: Reactive Safe-Stop Monitor}
+\label{sec:ssm}
+
+The SSM core makes no optimisation on the motion itself. At every sample it
+computes $T_{\mathrm{stop}}$ from the NLP, builds the braking radii
+\eqref{eq:rsw}, and compares the closest distance with the human plus robot
+threshold. Its state machine has three modes: \emph{running} plays the nominal
+waypoint; \emph{stopping} inserts the quintic braking trajectory and hold into
+the nominal timeline, increments the stop counter on a new collision, and
+replays the stopped timeline; \emph{steady} keeps the robot at zero velocity
+while the collision persists. After the distance clears, the core rebuilds
+the continuation trajectory from the current state and resumes the remaining
+waypoints. The core is conservative because it uses the worst-case human
+speed $v_{h,\max}$ and a full braking trajectory, but it cannot avoid a stop
+by moving away from the nominal path.
 
 \subsection{SSM+PFL: Feasibility-Constrained Execution}
 \label{sec:ssmpfl}
 
-At each step the SSM+PFL core checks whether nominal joint acceleration
-satisfies kinematic limits and SSM separation constraints. Acceleration bounds
-project position, velocity, and acceleration limits over one sampling step;
-safety constraints are linear inequalities in joint acceleration obtained by
-differentiating minimum clearance for five link pairs (2--3, 3--4, 4--5, 5--7,
-and 7--8) and both endpoints of every segment. Each obstacle has predicted
-position $r_o(t+\Delta t)$ and a speed-dependent safety distance $\delta$. If
-all rows hold, the core remains \emph{running} and plays the nominal waypoint.
-Otherwise it enters \emph{limited}, increments the stop counter on the
-transition, inserts a slow-down with joint velocity norm capped at 0.2\,rad/s,
-and follows the re-timed trajectory. Resuming uses a hysteresis score: feasible
-steps add one point and infeasible steps subtract two (clamped to $[-5,5]$);
-the core resumes after reaching five points and restarting from the current
-state. A collision overrides resume and holds the robot at zero velocity for
-the collision pause.
+The SSM+PFL core checks whether the nominal joint acceleration $\ddot q_t$
+satisfies the kinematic box \eqref{eq:lb} and the linearised inequality rows
+\eqref{eq:row}, i.e.\ whether
+$A\ddot q_t\le b$ holds for all obstacles and link pairs. If every row is
+satisfied, the core remains in \emph{running} state and plays the nominal
+waypoint. If at least one row is violated, it switches to \emph{limited},
+increments the stop counter on the transition, inserts a slow-down timeline
+whose joint-speed ceiling is $v_{\mathrm{PFL}}=0.2$\,rad/s, and follows the
+re-timed waypoints. Resuming is hysteresis-based: while limited, every
+feasible step adds one point and every infeasible step subtracts two,
+clamped to $[-5,5]$. The core returns to running only after the score reaches
+five points and the trajectory has been restarted from the current state.
+An independent collision predicate overrides resume and holds the robot at
+zero velocity for a 1.5\,s pause. This core is a one-step filter around a
+fixed nominal trajectory: it reacts earlier than a braking monitor because it
+checks the predicted linearised clearance, but it only slows the existing
+path and does not change it.
 
-\subsection{SSM+PFL+Escape: QP-Based Replanning}
+\subsection{SSM+PFL+Escape: Per-Step QP Replanning}
 \label{sec:escape}
 
-The third core solves an explicit QP at every 60\,Hz step with decision
-variable $\ddot q\in\mathbb{R}^7$. Its objective combines three tracking terms
-with weights $Q_{pj}=70$, $Q_{pt}=1$, and $Q_v=0.08$: joint-space position
-tracking to the nominal reference, Cartesian end-effector position tracking,
-and Cartesian velocity tracking. With the prediction
+The third core replaces feasibility checking with a constrained quadratic
+program solved at every step. The decision variable is
+$\ddot q\in\mathbb{R}^7$, and the predicted state over one step is
 \begin{equation}
   q^+ = q + \Delta t\,\dot q + \frac{\Delta t^2}{2}\ddot q, \qquad
   \dot q^+ = \dot q + \Delta t\,\ddot q,
   \label{eq:qpred}
 \end{equation}
-and first-order expansions of end-effector position and velocity through
-$J(q)$ and $\dot J(q)\dot q$, the objective becomes the convex QP
+\begin{equation}
+  x^+ = x(q+\Delta t\dot q) + \Delta t\,J\dot q
+        + \frac{\Delta t^2}{2}\left(\dot J\dot q + J\ddot q\right),
+  \label{eq:xpred}
+\end{equation}
+\begin{equation}
+  \dot x^+ = J\dot q + \Delta t\left(\dot J\dot q + J\ddot q\right),
+  \label{eq:vpred}
+\end{equation}
+where $J=J(q)$ and $\dot J=\dot J(q)$ are the translational Jacobian and
+its derivative at the current configuration. The objective tracks the nominal
+joint configuration $q_{\mathrm{ref}}$, end-effector position
+$x_{\mathrm{ref}}$, and end-effector velocity $\dot x_{\mathrm{ref}}$:
+\begin{equation}
+\begin{aligned}
+  \min_{\ddot q}\quad
+  &\frac{Q_{pj}}{2}
+    (q^+-q_{\mathrm{ref}})^T W (q^+-q_{\mathrm{ref}})\\
+  &+\frac{Q_{pt}}{2}\|x^+-x_{\mathrm{ref}}\|^2
+   +\frac{Q_v}{2}\|\dot x^+-\dot x_{\mathrm{ref}}\|^2
+\end{aligned}
+\label{eq:obj}
+\end{equation}
+with $Q_{pj}=70$, $Q_{pt}=1$, $Q_v=0.08$, and the joint-priority diagonal
+matrix $W=\mathrm{diag}(1.5,0.5,2.0,0.5,2.0,1.0,1.0)$. Expanding
+\eqref{eq:qpred}--\eqref{eq:vpred} yields the standard convex QP
 \begin{equation}
   \min_{\ddot q}\ \frac{1}{2}\ddot q^T H\ddot q + f^T\ddot q
-  \quad\mathrm{s.t.}\quad
+  \quad\text{s.t.}\quad
   \ddot q_{\mathrm{lb}}\le\ddot q\le\ddot q_{\mathrm{ub}},
-  \quad A\ddot q\le b .
+  \quad A\ddot q\le b,
   \label{eq:qp}
 \end{equation}
-Box bounds combine joint position, velocity, and acceleration limits.
-Inequality rows represent, for every visible human keypoint (the first 11
-skeleton points in the obstacle list), linearised SSM/PFL constraints for the
-five link pairs and both segment endpoints. They use the clearance function to
-the segment around the obstacle and a gain/time factor based on stopping time,
-each row being linear in $\ddot q$ via the Jacobian and its derivative. The QP
-is solved with qpOASES. Because safety inequalities remain hard constraints,
-the optimizer deviates from nominal joint and end-effector references whenever
-the path approaches the human---this deviation is the escape behaviour---while
-tracking terms pull the robot back once constraints become inactive. State
-transitions, stop counting, hysteresis, slow-down, and restart match SSM+PFL,
-with the QP output executed in running state and reference progress advancing
-when the joint-space gap to the nominal waypoint is below 0.3\,rad. An optional
-proactive repulsive clearance term is disabled, so escape is generated purely
-by constrained tracking.
+where $H\succ0$ is assembled from the weighted quadratic terms and $A\ddot q\le b$
+contains the $10$ linearised rows per obstacle from
+Section~\ref{sec:constraints}. The QP is solved with qpOASES; the box bounds
+condition the position, velocity, and acceleration limits, while the
+inequality rows are hard safety constraints. When the QP succeeds, its
+$\ddot q$ is integrated to produce the next waypoint and the nominal
+trajectory is advanced only when the joint-space gap to the nominal sample is
+below 0.3\,rad. If the QP fails, the core falls back to the limited state and
+the slow-down trajectory. A collision still overrides the QP and holds the
+robot for the collision pause. The same state labels, stop counter, and
+hysteresis resume logic as in SSM+PFL are used.
 
-\subsection{Comparison of the Control Cores}
+The algorithmic consequence of \eqref{eq:qp} is the escape behaviour: because
+the safety rows are hard inequalities, the feasible set excludes
+accelerations that move an endpoint toward a predicted obstacle. The
+objective then selects the cheapest feasible acceleration, which can be a
+lateral or retreating joint motion that deviates from the nominal reference
+while the constraints are active. Once the human recedes, the tracking terms
+pull the state back toward the nominal waypoint. The core therefore trades
+the fixed-path assumption of SSM+PFL for a receding-horizon local replanner
+with the same linearised safety model.
 
-Table~\ref{tab:cores} summarises the cores. SSM is reactive: it leaves the
-nominal path unchanged until the braking-envelope condition is violated and
-then stops. SSM+PFL adds predictive feasibility monitoring and slows smoothly
-when constrained motion is infeasible. SSM+PFL+escape computes safe
-accelerations with a constrained QP and can deviate before a stop is needed. A
-common logging layer counts stop events and records joint, Cartesian, and
-distance histories.
+\section{Comparison of the Control Cores}
+\label{sec:comparison}
+
+Table~\ref{tab:cores} summarises the structural differences. SSM is a
+reactive stopping layer on top of a fixed nominal path: it spends
+computation on the stopping-duration NLP and braking-radius roll-out, but
+performs no motion optimisation and can only stop or resume the recorded
+trajectory. SSM+PFL is much lighter per step: it reuses the same linearised
+constraints as the QP and only tests the nominal acceleration, so it can
+trigger earlier than the braking envelope and reduce speed without stopping.
+Its weakness is the lack of a decision variable: the constrained motion is
+still restricted to the nominal path, and the hysteresis plus slow-down only
+mitigate chattering.
+
+SSM+PFL+escape is the richest formulation. It keeps the SSM+PFL state machine
+and constraints, but solves a small QP in seven acceleration variables with
+ten inequalities per obstacle. The hard constraints let it escape before a
+stop is required, and the tracking terms provide a natural return to the
+task. The price is a stronger modelling dependency: the obstacle position
+and velocity are linearly extrapolated, the clearance is linearised at the
+current configuration, and the QP is checked only over one 60\,Hz step, so
+recursive feasibility is not guaranteed. If the linearised problem becomes
+infeasible, the fallback to the limited/slow-down branch is essential. All
+three cores inherit the same kinematic limits, capsule geometry, and
+trajectory re-timing primitives, which makes them comparable components of
+one safety architecture rather than unrelated controllers.
 
 \begin{table}
-\caption{Control cores and their motion-generation behaviour.}\label{tab:cores}
+\caption{Structural comparison of the three control cores.}\label{tab:cores}
 \centering
-\small
-\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.20\textwidth}
-                 >{\raggedright\arraybackslash}p{0.34\textwidth}
-                 >{\raggedright\arraybackslash}p{0.36\textwidth}@{}}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.17\textwidth}
+                 >{\raggedright\arraybackslash}p{0.22\textwidth}
+                 >{\raggedright\arraybackslash}p{0.23\textwidth}
+                 >{\raggedright\arraybackslash}p{0.25\textwidth}@{}}
 \toprule
-Core & Safety evaluation & Motion action\\
+Aspect & SSM & SSM+PFL & SSM+PFL+escape\\
 \midrule
-SSM & Human--robot distance compared with braking safety radii along a quintic
-stop trajectory & Nominal playback; inserts braking/hold when distance drops
-below the safety threshold\\
-SSM+PFL & Linearised acceleration feasibility of kinematic limits and SSM
-clearances on the nominal trajectory & Enters limited mode, slows to the PFL
-velocity ceiling, resumes after hysteresis when feasible\\
-SSM+PFL+escape & Hard SSM/PFL constraints plus joint bounds in a per-step QP &
-Tracks nominal joint/Cartesian references with constrained acceleration and
-deviates to escape; shares slow-down/resume state machine\\
+Decision & none; inserts a stop & tests nominal $\ddot q_t$ &
+optimises $\ddot q\in\mathbb{R}^7$ each step\\
+Safety model & nonlinear braking radii & linearised rows, 10 per obstacle &
+same rows as hard QP constraints\\
+Human motion & closest pair, worst-case $1.6$\,m/s &
+per-keypoint extrapolation & same extrapolation in $A\ddot q\le b$\\
+Nominal path & fixed; stop, hold, restart & fixed; slow to $0.2$\,rad/s &
+replanned; tracking pulls back\\
+Escape ability & none & none (only speed reduction) &
+yes, feasible deviation from nominal\\
+State machine & running / stopping / steady & running / limited / collision &
+same as SSM+PFL\\
+Cost per step & NLP + 5\,ms braking roll-out & Jacobians, no optimisation &
+Jacobians + 7-variable QP\\
+Main limitation & conservative stop-and-resume & one-step filter on a
+fixed path & local linearisation; infeasible fallback\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\section{Implementation and Evaluation Infrastructure}
-\label{sec:implementation}
+\section{Evaluation Metrics and Implementation}
+\label{sec:metrics}
 
-C++17 executables are built with CMake and link Eigen3, Pinocchio, qpOASES,
-CasADi/IPOPT, nlohmann-json, and ZeroMQ; Python components use NumPy, OpenCV,
-pyrealsense2, MediaPipe, Flask, and Flask-SocketIO. Each core logs joint and
-end-effector states and closest human--robot distance as timestamped XML and
-writes a metrics file after the fixed 60\,s, 60\,Hz episode. Reported metrics
-are:
+The C++17 cores are built with CMake and link Pinocchio, Eigen3, qpOASES,
+CasADi/IPOPT, nlohmann-json, and ZeroMQ. Each core logs joint positions,
+velocities, accelerations, end-effector positions and velocities, and the
+closest human--robot distance as timestamped XML, and writes a metrics file
+after a fixed 60\,s episode at 60\,Hz. The four compared metrics are:
 \begin{itemize}
   \item \textbf{T-TIME}: accumulated control-loop time in seconds;
-  \item \textbf{R-IDLE}: percentage of T-TIME with robot joint-velocity norm
-  below $0.01$\,rad/s after a 0.2\,s debounce;
-  \item \textbf{C-ACT-WS}: percentage of time the human is in the workspace
-  (any valid keypoint within $0.9$\,m of the base) while the robot is active;
-  \item \textbf{R-STOPS}: stop/limited/collision state entries counted by the
-  active core.
+  \item \textbf{R-IDLE}: percentage of T-TIME during which the robot joint
+  velocity norm is below $0.01$\,rad/s after a 0.2\,s debounce;
+  \item \textbf{C-ACT-WS}: percentage of time the human is in the
+  $0.9$\,m robot workspace while the robot is active;
+  \item \textbf{R-STOPS}: number of entries into a stop, limited, or
+  collision state counted by the active core.
 \end{itemize}
-Replay streams stored skeleton messages and colour videos at 60\,Hz, decoupling
-evaluation from camera availability. A batch runner executes the full
-core/test/trajectory matrix, logs each combination, and aggregates metrics, XML
-histories, LaTeX tables, and 3D surface figures. The web interface renders
-skeletons, RULA scores, capsules, and reference/actual end-effector paths for
-visual verification.
+The replay runner streams recorded skeleton messages and colour videos at
+60\,Hz, decoupling evaluation from camera availability. A batch script runs
+the core/test/trajectory matrix through the same launcher, stores one log per
+combination, and aggregates metrics, XML histories, LaTeX tables, and 3D
+surface figures per metric. The browser renders skeleton, RULA scores,
+capsules, and reference/actual end-effector paths for visual verification.
 
 % TODO: add Experimental Results section here once the evaluation matrix is
 % analysed, followed by a Discussion/Conclusion and Related Work.

@@ -12,7 +12,7 @@ project_root.hpp - Locates the repository root at runtime (CLI argument, working
 #include <string>
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Locate the project root, i.e. the directory holding src/urdf/panda.urdf
+// Locate the project root, i.e. the directory holding data/urdf/panda.urdf
 // ─────────────────────────────────────────────────────────────────────────────
 inline std::filesystem::path findProjectRoot(const std::string& explicit_root = "") {
     namespace fs = std::filesystem;
@@ -20,7 +20,7 @@ inline std::filesystem::path findProjectRoot(const std::string& explicit_root = 
 
     const auto is_root = [](const fs::path& p) {
         std::error_code ec2;
-        return fs::exists(p / "src" / "urdf" / "panda.urdf", ec2);
+        return fs::exists(p / "data" / "urdf" / "panda.urdf", ec2);
     };
 
     // 1) the path given on the command line

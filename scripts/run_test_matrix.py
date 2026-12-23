@@ -91,7 +91,7 @@ def discover_tests(root):
 
 def discover_trajs(root):
     """Return sorted trajectory numbers with a loadable trajectory set."""
-    base = root / "src" / "trajectories"
+    base = root / "data" / "trajectories"
     trajs = []
     if base.is_dir():
         for path in base.iterdir():
@@ -601,7 +601,7 @@ def main():
         help="Test numbers to replay (default: auto-detect data/skeleton_data/test*)")
     parser.add_argument(
         "--trajs", nargs="+", default=None,
-        help="Trajectory numbers to execute (default: auto-detect src/trajectories/test*)")
+        help="Trajectory numbers to execute (default: auto-detect data/trajectories/test*)")
     parser.add_argument(
         "--core", "--cores", dest="cores", nargs="+", choices=VALID_CORES,
         default=list(VALID_CORES),
@@ -650,7 +650,7 @@ def main():
     if not tests:
         parser.error("No tests found/selected (looked in data/skeleton_data/test*)")
     if not trajs:
-        parser.error("No trajectories found/selected (looked in src/trajectories/test*)")
+        parser.error("No trajectories found/selected (looked in data/trajectories/test*)")
 
     rows = load_results(out_dir)
     total = len(cores) * len(tests) * len(trajs)
